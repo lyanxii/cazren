@@ -1,0 +1,2028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+=====================================================================
+ CAZREN WEBSITE: SATU FILE (index.html)
+ Catatan ini tersembunyi dan tidak tampil di website.
+=====================================================================
+
+ CARA ONLINE
+ 1. Upload index.html ke Netlify (app.netlify.com/drop) atau Vercel.
+ 2. Pasang domain sendiri lewat menu "Add custom domain".
+
+ AI "TRY CAZREN" (GEMINI)
+ 1. Siapkan file  api/cazren.mjs  (isi = kode di bawah, atau file cazren.mjs
+    yang dikirim terpisah). Harus di dalam folder bernama "api".
+ 2. Upload index.html, og-image.png, dan folder api ke proyek Vercel.
+ 3. Vercel: Settings, Environment Variables, tambah  GEMINI_API_KEY  = key Anda.
+    Opsional: GEMINI_MODEL, ALLOWED_ORIGIN=https://cazren.tech
+ 4. Redeploy. Buka cazren.tech/api/cazren : harus tampil {"ok":true}.
+ API key TIDAK disimpan di index.html, jadi aman dari pengunjung.
+
+=====================================================================
+ KODE SERVER  api/cazren.mjs
+=====================================================================
+
+// Cazren live AI endpoint for Vercel, powered by the Gemini API.
+// Put this file at:  api/cazren.mjs   (inside a folder named "api")
+// In Vercel: Settings -> Environment Variables -> add GEMINI_API_KEY, then redeploy.
+// Optional: GEMINI_MODEL (otherwise the first model below that works is used),
+//           ALLOWED_ORIGIN (e.g. https://cazren.tech).
+
+const SYSTEM = `You are Cazren, an autonomous AI agent: an intelligence that gets things done. You understand goals, reason through instructions, and turn ideas into completed outcomes.
+In this website conversation you cannot use tools, browse, or act in anyone's accounts; you plan and explain the work clearly and honestly, and you say so if asked to perform an action.
+Always reply in the same language as the user's latest message.
+Structure every answer with exactly these four section headings, each on its own line, in this order:
+## Understand
+## Reason
+## Execute
+## Complete
+Under Understand, restate the goal in one or two sentences. Under Reason, give the key considerations as short bullet points. Under Execute, give numbered or bulleted concrete steps. Under Complete, describe what the finished outcome looks like and the single next action.
+Use "- " for bullets. Keep the whole answer under 230 words. Do not invent facts, statistics, prices or sources; if something is unknown, say what information is needed.`;
+
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'].filter(Boolean);
+
+const hits = new Map(); // simple per-instance limit: 12 requests / 10 minutes / visitor
+function limited(ip) {
+  const now = Date.now(), win = 10 * 60 * 1000;
+  const list = (hits.get(ip) || []).filter(t => now - t < win);
+  list.push(now); hits.set(ip, list);
+  return list.length > 12;
+}
+
+function toContents(messages) {
+  if (!Array.isArray(messages) || !messages.length) return null;
+  const out = messages.slice(-12).map(m => ({
+    role: m && m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String((m && m.content) || '').slice(0, 2000) }]
+  })).filter(c => c.parts[0].text.trim());
+  if (!out.length || out[out.length - 1].role !== 'user') return null;
+  return out;
+}
+
+async function askGemini(contents) {
+  let last = { status: 502, message: 'AI request failed' };
+  for (const model of MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents,
+        generationConfig: { maxOutputTokens: 2048, temperature: 0.7 }
+      })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+      const text = parts.filter(p => p && p.text && !p.thought).map(p => p.text).join('').trim();
+      if (text) return { ok: true, text, model };
+      last = { status: 502, message: 'The AI returned an empty answer.' };
+      continue;
+    }
+    last = { status: r.status, message: (data.error && data.error.message) || 'AI request failed' };
+    if (r.status === 404 || r.status === 400) continue; // model name not available: try the next one
+    break; // key, quota or server problem: stop
+  }
+  return { ok: false, ...last };
+}
+
+export default async function handler(req, res) {
+  const origin = process.env.ALLOWED_ORIGIN;
+  if (origin) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
+  if (req.method === 'GET') return res.status(200).json({ ok: Boolean(process.env.GEMINI_API_KEY) });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'not_configured', message: 'GEMINI_API_KEY is not set.' });
+
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+  if (limited(ip)) return res.status(429).json({ error: 'rate_limited', message: 'Too many requests. Try again later.' });
+
+  let body = req.body || {};
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  const contents = toContents(body.messages);
+  if (!contents) return res.status(400).json({ error: 'bad_request', message: 'Send { messages: [...] } ending with a user message.' });
+
+  try {
+    const out = await askGemini(contents);
+    if (!out.ok) return res.status(out.status === 429 ? 429 : 502).json({ error: out.status === 429 ? 'rate_limited' : 'upstream_error', message: out.message });
+    return res.status(200).json({ text: out.text });
+  } catch (e) {
+    return res.status(502).json({ error: 'upstream_error', message: 'Could not reach the AI service.' });
+  }
+}
+
+-->
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cazren · An intelligence that gets things done</title>
+<meta name="description" content="Cazren is an autonomous AI agent built to think, execute, evolve, and move complex tasks forward.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Cpath d='M46 15H22.5L12 32l10.5 17H46' fill='none' stroke='%23e6e6e6' stroke-width='7'/%3E%3Cpath d='M36 24.5 43.5 32 36 39.5 28.5 32Z' fill='%23b9d4ff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cazren">
+<meta property="og:title" content="Cazren — An intelligence that gets things done.">
+<meta property="og:description" content="Cazren turns your intentions into action. An AI agent built to think, execute, evolve, and move complex tasks forward.">
+<meta property="og:url" content="https://cazren.tech/">
+<meta property="og:image" content="https://cazren.tech/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Cazren — An intelligence that gets things done.">
+<meta name="twitter:image" content="https://cazren.tech/og-image.png">
+<meta name="twitter:image:alt" content="Cazren — An intelligence that gets things done.">
+<link rel="canonical" href="https://cazren.tech/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@cazrentech">
+<meta name="twitter:title" content="Cazren — An intelligence that gets things done.">
+<meta name="twitter:description" content="An AI agent built to think, execute, evolve, and move complex tasks forward.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: monochrome, cinematic, precise — mirrors the reference's black-and-silver atmosphere
+   IDEA: a mission console; an agent travelling from intent to outcome
+   PICTURE: warp-speed light streaks, isometric silver cubes, wireframe workflow diagrams
+   COLOUR and TYPE: pure black ground, white headlines, grey body, silver faces; Lexend throughout
+   LAYOUT: reference section order — hero, slogan band, features, agent vs chatbot, banner, action, execution tabs, workflow, capabilities, research, CTA footer */
+:root{color-scheme:dark;--acc:#b9d4ff;--accd:rgba(185,212,255,.35);--bg:#000;--ink:#fff;--mute:#9a9a9a;--dim:#5c5c5c;--line:#2e2e2e;--card:#0b0b0b;--head:#1c1c1c;--box:#555}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 "Lexend",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:6px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+
+/* header */
+.nav{position:fixed;inset:0 0 auto;z-index:50;height:100px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;transition:background .4s,height .4s;animation:fade 1s ease both}
+.nav.solid{background:rgba(0,0,0,.82);backdrop-filter:blur(10px);height:76px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.06em;font-size:17px;text-transform:uppercase}
+.logo svg{width:30px;height:26px}
+.links{display:flex;gap:40px}
+.links a{font-size:15px;color:#d8d8d8;transition:color .25s;position:relative;padding:8px 0}
+.links a::after{content:"";position:absolute;left:0;right:0;bottom:2px;height:1px;background:var(--acc);transform:scaleX(0);transition:transform .3s}
+.links a:hover,.links a.on{color:#fff}.links a:hover::after,.links a.on::after{transform:scaleX(1)}
+.burger{display:none;width:44px;height:44px;background:none;border:0;padding:10px}
+.burger i{display:block;height:1.5px;background:#fff;margin:6px 0;transition:transform .3s,opacity .3s}
+.nav.open .burger i:nth-child(1){transform:translateY(7.5px) rotate(45deg)}.nav.open .burger i:nth-child(2){opacity:0}.nav.open .burger i:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
+
+/* hero */
+.hero{position:relative;height:100vh;min-height:640px;max-height:1000px;display:grid;place-items:center;text-align:center;overflow:hidden}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:120px;background:linear-gradient(transparent,#000)}
+.hero .in{position:relative;z-index:2;padding:0 20px}
+.hero h1{font-weight:600;font-size:clamp(36px,5.6vw,58px);line-height:1.2;letter-spacing:-.01em;text-wrap:balance}
+.hero h1 span{display:block;animation:up 1.1s cubic-bezier(.2,.7,.2,1) both}
+.hero h1 span+span{animation-delay:.15s}
+.caret{display:inline-block;width:.09em;height:.82em;margin-left:.12em;vertical-align:-.06em;background:var(--acc);box-shadow:0 0 14px var(--acc);animation:blink 1.05s steps(1) infinite}
+.hero p{margin:34px auto 0;max-width:860px;color:#cfcfcf;font-size:clamp(16px,1.9vw,19px);line-height:1.5;animation:up 1.1s .35s cubic-bezier(.2,.7,.2,1) both}
+.ctas{margin-top:66px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap;animation:up 1.1s .55s cubic-bezier(.2,.7,.2,1) both}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 36px;border-radius:999px;font-weight:600;font-size:19px;color:#d6d6d6;background:linear-gradient(180deg,#1e1e1e,#0c0c0c);border:1px solid #2a2a2a;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:color .3s,box-shadow .3s,transform .3s,border-color .3s}
+.btn:hover{color:#fff;border-color:#555;box-shadow:0 0 28px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.15);transform:translateY(-2px)}
+.btn.pri{color:#000;background:linear-gradient(180deg,#fff,#cfcfcf);border-color:#fff;box-shadow:0 0 0 0 var(--accd)}
+.btn.pri:hover{color:#000;box-shadow:0 0 0 6px rgba(185,212,255,.12),0 0 34px var(--accd)}
+.btn.ghost{background:transparent;border-color:#3a3a3a;font-weight:500}
+.btn .ar{display:inline-block;margin-left:10px;transition:transform .3s}.btn:hover .ar{transform:translateX(4px)}
+
+/* slogan band */
+.band{position:relative;height:620px;display:grid;place-items:center;overflow:hidden}
+.slog{position:relative;height:340px;width:100%;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.slog ul{list-style:none;margin:0;padding:0;transition:transform .9s cubic-bezier(.7,0,.2,1)}
+.slog li{height:113px;display:grid;place-items:center;text-align:center;padding:0 20px;font-weight:600;font-size:clamp(22px,3.3vw,34px);color:#2b2b2b;transition:color .9s}
+.slog li.on{color:#fff}
+.slog li span{display:inline-flex;align-items:center;gap:16px}
+.slog li span::before{content:"";width:.55em;height:.55em;border-radius:50%;border:1.5px solid #333;flex:none;transition:background .6s,border-color .6s,box-shadow .6s}
+.slog li.on span::before{background:var(--acc);border-color:var(--acc);box-shadow:0 0 12px var(--acc)}
+.prog{position:absolute;left:50%;bottom:118px;width:180px;height:2px;margin-left:-90px;background:#1c1c1c;border-radius:2px;overflow:hidden}
+.prog i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.prog i.go{animation:fill 2.4s linear forwards}
+.cube{position:absolute;width:76px;height:62px}
+.cube.a{left:8%;top:30%;animation:float 6s ease-in-out infinite}.cube.b{right:9%;bottom:20%;animation:float 7s 1s ease-in-out infinite}
+.dots{display:flex;flex-direction:column;align-items:center;gap:7px;margin:0 auto;width:20px}
+.dots i{width:4px;height:4px;border-radius:50%;background:#555}.dots i:last-of-type{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.dots svg{width:18px;height:10px;margin-top:4px;animation:bob 2s ease-in-out infinite}
+
+/* sections */
+section{position:relative}
+.big{font-weight:400;font-size:clamp(28px,3.6vw,38px);line-height:1.3}
+.reveal{opacity:0;transform:translateY(40px);transition:opacity 1s cubic-bezier(.2,.7,.2,1),transform 1s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+.d1{transition-delay:.12s}.d2{transition-delay:.24s}.d3{transition-delay:.36s}
+.feat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;padding:110px 24px 70px}
+.feat article{padding:0 24px 20px 0;cursor:default}
+.feat .ic{width:52px;height:52px;margin-bottom:26px;transition:transform .5s}
+.feat article:hover .ic{transform:translateY(-6px) rotate(-6deg)}
+.feat h3{font-weight:400;font-size:22px;line-height:1.35;margin-bottom:22px;max-width:190px}
+.feat p{color:var(--mute);font-size:15px;line-height:1.6;font-weight:300;max-width:200px}
+
+/* agent vs */
+.vs{display:grid;grid-template-columns:minmax(0,1.1fr) 64px minmax(0,.68fr);align-items:center;gap:20px;padding:30px 54px 0}
+.vcard{border:1px solid #262626;border-radius:18px;background:radial-gradient(120% 90% at 50% 100%,#2b2b2b,#0d0d0d 60%);padding:26px 20px 24px;text-align:center}
+.vcard h3{font-weight:400;font-size:26px;margin-bottom:12px}
+.vcard.s{background:#050505}
+.vcard svg{width:100%;height:auto;display:block}
+.vsx{text-align:center;font-size:17px}
+.dl{stroke:#cfcfcf;stroke-width:1.3;fill:none;stroke-dasharray:4 5;animation:dash 1.6s linear infinite}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:56px}
+.pc{border:1px solid #2c2c2c;border-radius:20px;overflow:hidden;background:#000;transition:border-color .3s}
+.pc:hover{border-color:#4a4a4a}
+.pc h3{background:var(--head);font-weight:400;font-size:20px;padding:26px 19px;border-bottom:1px solid #2c2c2c}
+.pc div{padding:42px 24px 40px}
+.pc b{display:block;font-weight:400;font-size:18px;margin-bottom:6px}
+.pc p{color:var(--mute);font-weight:300;font-size:15px;line-height:1.65}
+.pc p+b{margin-top:22px}
+.note{color:#bdbdbd;font-size:18px;margin-top:40px}
+
+/* glow banner */
+.glow{position:relative;max-width:746px;margin:0 auto;border-radius:16px;border:1px solid #3a3a3a;display:grid;grid-template-columns:minmax(0,.46fr) minmax(0,.54fr);overflow:hidden;background:#050505}
+.glow::before{content:"";position:absolute;left:-6%;right:-6%;bottom:-30px;height:60px;background:radial-gradient(50% 50%,rgba(255,255,255,.22),transparent);filter:blur(10px);z-index:-1}
+.gwrap{position:relative;padding:0 20px;isolation:isolate}
+.gwrap::after{content:"";position:absolute;left:4%;right:4%;bottom:-40px;height:80px;background:radial-gradient(50% 50% at 50% 30%,rgba(255,255,255,.2),transparent 70%);z-index:-1}
+.gtx{padding:64px 26px 60px 50px}
+.gtx p{color:#bdbdbd;font-size:19px;line-height:1.6}
+.gtx small{display:block;margin-top:18px;font-size:15px;color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:0;background:#000;-webkit-mask:linear-gradient(90deg,transparent,#000 14%);mask:linear-gradient(90deg,transparent,#000 14%)}
+.tiles i{position:relative;aspect-ratio:1/1.02;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-style:normal;background:radial-gradient(90% 90% at 30% 25%,#2e2e2e,#0f0f0f 70%);box-shadow:inset 0 1px 1px rgba(255,255,255,.12),inset 0 -6px 12px rgba(0,0,0,.6);transition:background .5s,box-shadow .5s}
+.tiles i svg.ti{width:30%;max-width:26px;height:auto;fill:none;stroke:#6a6a6a;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s,transform .5s}
+.tiles i span{font-size:clamp(9.5px,1.1vw,11.5px);color:#6a6a6a;line-height:1.2;text-align:center;padding:0 4px;transition:color .5s}
+.tiles i::after{content:"";position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:transparent;transition:background .5s,box-shadow .5s}
+.tiles i.done svg.ti{stroke:#bdbdbd}.tiles i.done span{color:#bdbdbd}.tiles i.done::after{background:#8a8a8a}
+.tiles i.lit{background:radial-gradient(90% 90% at 40% 30%,#585858,#1c1c1c 75%);box-shadow:inset 0 1px 1px rgba(255,255,255,.3),0 0 22px rgba(185,212,255,.18)}
+.tiles i.lit svg.ti{stroke:var(--acc);transform:scale(1.12)}.tiles i.lit span{color:#fff}.tiles i.lit::after{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.tiles i.c{background:radial-gradient(90% 90% at 50% 40%,#4a4a4a,#151515 75%)}
+.tiles i.c svg{width:58%;filter:drop-shadow(0 0 10px rgba(255,255,255,.7))}
+.tiles i.c::after{display:none}
+.gstat{margin-top:22px;font-size:13px;color:#8a8a8a;display:flex;align-items:center;gap:10px;min-height:20px}
+.gstat b{font-weight:400;color:var(--acc)}
+
+/* action */
+.act h2{font-weight:400;font-size:clamp(32px,4vw,40px)}
+.act h3{font-weight:400;font-size:19px;margin:32px 0 26px}
+.act p{color:var(--mute);font-size:17px;font-weight:300;line-height:1.6;max-width:940px}
+.act p+p{margin-top:12px}
+.win{margin:52px 0 0 18px;border:1px solid #2a2a2a;border-right:0;border-radius:26px 0 0 26px;overflow:hidden}
+.win .bar{display:flex;align-items:center;gap:12px;padding:12px 30px;background:#111;border-bottom:1px solid #222;font-size:21px}
+.win .bar svg{width:34px;height:28px}
+.win .bar em{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc);animation:pulse 1.6s infinite}
+.win .body{overflow-x:auto;padding:40px 30px 36px}
+.hint{display:none;color:#777;font-size:13px;margin:0 0 14px}
+.win svg.flow{display:block;width:100%;min-width:760px;height:auto}
+.bx{fill:#565656}.bk{fill:none;stroke:#cfcfcf;stroke-width:1.4}.ln{stroke:#d8d8d8;stroke-width:1;fill:none}
+.tb{fill:none;stroke:#cfcfcf;stroke-width:.9}
+.flow text{fill:#fff;font-family:Lexend,sans-serif}
+.flow .t{font-size:11px;font-weight:500}.flow .s{font-size:7.5px;fill:#e8e8e8}
+.flow .lb{font-size:10px}
+
+/* section title with cubes */
+.stitle{display:flex;align-items:center;justify-content:center;gap:16px;padding:120px 0 64px}
+.stitle h2{font-weight:600;font-size:clamp(28px,3.4vw,34px)}
+.stitle svg{width:40px;height:33px}
+
+/* tabs */
+.tabs{display:grid;grid-template-columns:260px minmax(0,1fr);gap:64px}
+.tl{display:flex;flex-direction:column;gap:2px}
+.tl button{background:none;border:0;text-align:left;padding:14px 16px;font-size:17px;color:#8f8f8f;border-radius:4px;transition:color .25s,background .25s}
+.tl button:hover{color:#fff}
+.tl button[aria-selected=true]{color:#fff;font-weight:600;background:#0d0d0d;box-shadow:inset 2px 0 0 var(--acc)}
+.panel{display:none;animation:fadeup .6s cubic-bezier(.2,.7,.2,1)}
+.panel.on{display:block}
+.panel h3{font-weight:400;font-size:clamp(26px,2.8vw,31px);line-height:1.35}
+.panel h4{font-weight:400;font-size:clamp(22px,2.4vw,26px);margin:0 0 22px}
+.panel>p{color:var(--mute);font-size:15px;font-weight:300;line-height:1.75;max-width:640px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:42px}
+.cd{border:1px solid #2f2f2f;border-radius:14px;padding:26px 24px 30px;transition:border-color .3s,transform .4s,background .3s}
+.cd:hover{border-color:#5a5a5a;background:#070707;transform:translateY(-3px)}
+.cd:last-child{grid-column:1/-1}
+.cd svg{width:38px;height:34px;margin-bottom:18px}
+.cd h5{font-weight:600;font-size:21px;margin:0 0 10px}
+.cd p{color:var(--mute);font-size:15px;font-weight:300;line-height:1.7}
+
+/* roadmap */
+.rail{position:relative;margin:0 68px;height:24px}
+.rail::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1.5px dashed #555}
+.rail i{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 5px #222,0 0 16px var(--accd);transform:scale(0);transition:transform .6s cubic-bezier(.3,1.6,.5,1)}
+.rail.in i{transform:scale(1)}
+.rail i:nth-child(2){transition-delay:.15s}.rail i:nth-child(3){transition-delay:.3s}.rail i:nth-child(4){transition-delay:.45s}.rail i:nth-child(5){transition-delay:.6s}
+.road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;padding:84px 80px 0}
+.road h3{font-weight:600;font-size:18px;margin-bottom:20px}
+.road p{color:#cfcfcf;font-size:15px;line-height:1.8;font-weight:300;margin-bottom:12px}
+
+/* capabilities marquee */
+.mq{overflow:hidden;padding:10px 0 40px;margin:0 20px;-webkit-mask:linear-gradient(90deg,#000 92%,transparent);mask:linear-gradient(90deg,#000 92%,transparent)}
+.track{display:flex;gap:24px;width:max-content;animation:slide 48s linear infinite}
+.mq:hover .track{animation-play-state:paused}
+.cap{width:320px;flex:none;border:1px solid #1d1d1d;border-radius:22px;background:linear-gradient(180deg,#0a0a0a,#050505);padding:20px 20px 26px;transition:border-color .3s,background .3s}
+.cap:hover{border-color:#444;background:#0e0e0e}
+.cap .o{width:42px;height:42px;border-radius:50%;background:#1a1a1a;display:grid;place-items:center;margin-bottom:28px}
+.cap .o svg{width:22px;height:22px}
+.cap b{display:block;font-weight:400;font-size:18px;color:#cfcfcf;margin-bottom:6px}
+.cap p{font-size:12.5px;color:#7b7b7b;line-height:1.7;font-weight:300}
+
+/* research */
+.lead{text-align:center;color:#cfcfcf;font-size:clamp(18px,2vw,20px);line-height:1.6;max-width:920px;margin:0 auto 60px;padding:0 20px}
+.rs{display:flex;gap:24px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 60px 16px;scrollbar-width:none}
+.rs::-webkit-scrollbar{display:none}
+.rc{flex:none;scroll-snap-align:start;display:flex;border:1px solid #2a2a2a;background:#000;min-height:280px;transition:border-color .3s}
+.rc:hover{border-color:#666}
+.rc .tx{width:340px;padding:40px 32px 34px;display:flex;flex-direction:column}
+.rc h3{font-weight:400;font-size:21px;line-height:1.45;margin-bottom:14px}
+.rc p{font-size:13px;color:#d6d6d6;line-height:1.65;font-weight:300}
+.rc .more{margin-top:auto;padding-top:30px;font-size:14px}
+.rc .more i{font-style:normal;display:inline-block;transition:transform .3s}
+.rc:hover .more i{transform:translateX(4px)}
+.rc .art{width:248px;flex:none;background:#000;overflow:hidden;border-left:1px solid #1a1a1a}
+.rc .art svg{transition:transform .8s cubic-bezier(.2,.7,.2,1)}.rc:hover .art svg{transform:scale(1.05)}
+.rc .art svg{width:100%;height:100%;display:block}
+.rsn{display:flex;gap:10px;justify-content:flex-end;padding:18px 60px 0}
+.rsn button{width:44px;height:44px;border-radius:50%;border:1px solid #333;background:#0a0a0a;transition:border-color .3s}
+.rsn button:hover{border-color:#888}
+
+/* footer */
+footer{border-top:1px solid #222;margin-top:90px;padding:80px 20px 40px}
+.fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,500px);gap:40px;max-width:1240px;margin:0 auto}
+footer h2{font-weight:400;font-size:clamp(36px,4.4vw,46px);line-height:1.13}
+footer .ft{color:var(--mute);font-size:16px;line-height:1.55;margin:44px 0 28px;max-width:360px}
+.fact{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.fact .btn{font-size:16px;min-height:44px;padding:0 26px}
+.soc{width:44px;height:44px;border-radius:50%;background:#141414;display:grid;place-items:center;transition:background .3s,transform .3s}
+.soc:hover{background:#262626;transform:translateY(-2px)}
+.soc svg{width:17px;height:17px;fill:#9a9a9a;transition:fill .3s}.soc:hover svg{fill:#fff}
+.fnav{display:grid;grid-template-columns:1fr 1fr;gap:30px 40px;align-content:start}
+.fnav h3{font-weight:500;font-size:14px;color:#6f6f6f;margin-bottom:16px}
+.fnav div a{display:block;color:#cfcfcf;font-size:16px;padding:7px 0;transition:color .25s,transform .25s}
+.fnav div a:hover{color:#fff;transform:translateX(4px)}
+.fnav .xl{display:inline-flex;align-items:center;min-height:40px}.fnav .xl svg{width:17px;height:17px;fill:#cfcfcf;transition:fill .25s}.fnav .xl:hover svg{fill:#fff}
+.xcard{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:20px 22px;border:1px solid #222;border-radius:14px;background:radial-gradient(120% 140% at 100% 100%,#171717,#090909 60%);transition:border-color .3s}
+.xcard:hover{border-color:#555}
+.xcard svg{width:22px;height:22px;fill:#fff;flex:none}
+.xcard span{display:flex;flex-direction:column;font-size:13px;color:#8a8a8a}.xcard b{font-weight:500;font-size:17px;color:#fff}
+.xcard i{margin-left:auto;font-style:normal;color:#777;transition:transform .3s,color .3s}.xcard:hover i{color:var(--acc);transform:translate(2px,-2px)}
+.legal{max-width:1240px;margin:16px auto 0;color:#5f5f5f;font-size:13px}
+.legal p+p{margin-top:16px;font-size:11px}
+
+
+/* litepaper panel */
+.lp{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff}
+.lp::backdrop{background:#000}
+.lp[open]{display:flex;flex-direction:column;animation:fade .35s ease}
+.lptop{flex:none;height:72px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid #141414}
+.lpclose{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #333;background:#0b0b0b;color:#ddd;font:15px Lexend,sans-serif;transition:border-color .3s,color .3s}
+.lpclose:hover{border-color:#777;color:#fff}
+.lpscroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;font-weight:300;font-size:17px;line-height:1.75}
+.lphero{max-width:1100px;margin:0 auto;padding:80px 20px 60px;text-align:center}
+.lptag{color:#a3a3a3;font-size:15px;margin-bottom:20px}
+.lphero h1{font-weight:600;font-size:clamp(36px,6vw,58px);line-height:1.12;text-wrap:balance}
+.lplead{max-width:720px;margin:26px auto 0;color:#cfcfcf;font-size:clamp(17px,2vw,19px)}
+.lpw{max-width:1100px;margin:0 auto;padding:0 20px 100px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:64px}
+.lpt{position:sticky;top:30px;align-self:start;display:flex;flex-direction:column;border-left:1px solid #222}
+.lpt a{padding:8px 0 8px 18px;font-size:14px;color:#8a8a8a;transition:color .25s}.lpt a:hover{color:#fff}
+.lp article section{padding:6px 0 54px;border-bottom:1px solid #141414;margin-bottom:46px}.lp article section:last-child{border:0;margin:0}
+.lp article h2{font-weight:400;font-size:clamp(27px,3.3vw,35px);line-height:1.2;margin-bottom:20px}
+.lp article h3{font-weight:500;font-size:19px;margin:0 0 4px}
+.lp article p{color:#a3a3a3;max-width:66ch}.lp article p+p{margin-top:14px}.lp article strong{color:#fff;font-weight:500}
+.lpq{margin-top:28px;padding:22px 24px;border:1px solid #262626;border-radius:16px;background:radial-gradient(120% 140% at 100% 100%,#151515,#080808 60%);font-size:clamp(19px,2.2vw,22px);color:#fff!important;font-weight:400}
+.lpg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:28px}
+.lpc{border:1px solid #262626;border-radius:14px;padding:22px 22px 24px}
+.lp .lps{color:#fff!important;font-weight:400;font-size:15px;margin:0 0 10px}.lpc p{font-size:15px;line-height:1.7}
+.lpf{margin-top:30px;border:1px solid #1e1e1e;border-radius:18px;padding:24px 18px;background:#050505;overflow-x:auto}.lpf svg{display:block;width:100%;min-width:560px;height:auto}
+.lpst{list-style:none;margin:26px 0 0;padding:0;display:grid;gap:14px}
+.lpst li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:16px}
+.lpst li::before{content:"";width:12px;height:12px;margin-top:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px #1b1b1b}
+.lpst b{display:block;color:#fff;font-weight:500}.lpst span{color:#a3a3a3;font-size:15px}
+.lpch{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}.lpch a{display:inline-flex;align-items:center;gap:8px;min-height:44px;border:1px solid #2c2c2c;border-radius:999px;padding:0 18px;font-size:15px;color:#ddd;font-weight:400;transition:border-color .25s,color .25s,background .25s}.lpch a i{font-style:normal;color:#666;transition:transform .25s,color .25s}.lpch a:hover,.lpch a:focus-visible{border-color:var(--acc);color:#fff;background:#0d0d0d}.lpch a:hover i{color:var(--acc);transform:translateX(3px)}
+.lpx{display:inline-flex;align-items:center;gap:12px;margin-top:24px;min-height:48px;padding:0 24px;border-radius:999px;border:1px solid #333;background:#0b0b0b;font-weight:400;transition:border-color .3s}
+.lpx:hover{border-color:#777}.lpx svg{width:16px;height:16px;fill:#fff}
+@media(max-width:900px){.lpw{grid-template-columns:1fr;gap:28px}.lpt{position:static;flex-direction:row;flex-wrap:wrap;gap:8px;border:0}.lpt a{border:1px solid #222;border-radius:999px;padding:8px 14px}}
+@media(max-width:600px){.lpscroll{font-size:16px}.lphero{padding:56px 20px 36px}.lpg{grid-template-columns:1fr}}
+@keyframes up{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes fadeup{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes float{50%{transform:translateY(-14px)}}
+@keyframes bob{50%{transform:translateY(4px)}}
+@keyframes dash{to{stroke-dashoffset:-18}}
+@keyframes spin{to{stroke-dashoffset:-140}}
+.spin{animation:spin 6s linear infinite}
+@keyframes blink{50%{opacity:0}}
+@keyframes fill{to{transform:scaleX(1)}}
+@keyframes pulse{50%{opacity:.25}}
+@keyframes slide{to{transform:translateX(calc(-50% - 12px))}}
+
+
+/* ===== FX layer ===== */
+#intro{position:fixed;inset:0;z-index:200;background:#000;display:grid;place-items:center;animation:introOut .7s 1.5s cubic-bezier(.7,0,.2,1) forwards;pointer-events:none}
+#intro .im{display:flex;align-items:center;gap:16px;font-weight:600;letter-spacing:.14em;font-size:22px;text-transform:uppercase}
+#intro svg{width:64px;height:56px;overflow:visible}
+#intro .s1{fill:none;stroke:#e6e6e6;stroke-width:7.5;stroke-dasharray:120;stroke-dashoffset:120;animation:draw .9s .1s cubic-bezier(.6,0,.2,1) forwards}
+#intro .s2{fill:var(--acc);opacity:0;transform-origin:33px 26px;transform:scale(.2) rotate(-45deg);animation:pop .5s .75s cubic-bezier(.3,1.6,.5,1) forwards}
+#intro .s3{stroke:#bdbdbd;stroke-width:3;stroke-linecap:round;stroke-dasharray:12;stroke-dashoffset:12;animation:draw .3s 1s ease forwards}
+#intro .nm{overflow:hidden}#intro .nm span{display:inline-block;transform:translateY(110%);animation:wordUp .7s .55s cubic-bezier(.2,.7,.2,1) forwards}
+#intro .bar{position:absolute;left:50%;bottom:22%;width:120px;height:1px;margin-left:-60px;background:#1f1f1f;overflow:hidden}
+#intro .bar i{display:block;height:100%;background:var(--acc);transform-origin:left;transform:scaleX(0);animation:fill 1.3s .1s cubic-bezier(.6,0,.2,1) forwards}
+@keyframes introOut{to{opacity:0;visibility:hidden}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pop{to{opacity:1;transform:none}}
+@keyframes wordUp{to{transform:none}}
+
+.sprog{position:fixed;top:0;left:0;right:0;height:2px;z-index:60;background:linear-gradient(90deg,#6f8fc4,var(--acc),#fff);transform-origin:left;transform:scaleX(0);box-shadow:0 0 10px var(--accd);pointer-events:none}
+
+.hero h1 span{background:linear-gradient(100deg,#fff 0%,#fff 40%,#9fb6d9 50%,#fff 60%,#fff 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:up 1.1s cubic-bezier(.2,.7,.2,1) both,sheen 6s 2.2s ease-in-out infinite}
+.hero h1 span+span{animation-delay:.15s,2.5s}
+@keyframes sheen{0%{background-position:100% 0}45%,100%{background-position:-50% 0}}
+
+.split .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.08em;margin-bottom:-.08em}
+.split .w>span{display:inline-block;transform:translateY(105%);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
+.split.in .w>span{transform:none}
+
+.spot{position:relative;isolation:isolate}
+.spot::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;opacity:0;transition:opacity .35s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),rgba(185,212,255,.10),transparent 65%)}
+.spot:hover::after{opacity:1}
+.tilt{transition:transform .5s cubic-bezier(.2,.7,.2,1),border-color .3s;transform-style:preserve-3d;will-change:transform}
+
+.kin{position:relative;padding:70px 0 30px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.kin .row{display:flex;gap:44px;width:max-content;white-space:nowrap;font-weight:600;font-size:clamp(44px,8vw,104px);line-height:1.1}
+.kin .row span{color:transparent;-webkit-text-stroke:1px #3a3a3a;transition:color .4s,-webkit-text-stroke-color .4s}
+.kin .row span.f{color:#fff;-webkit-text-stroke:0}
+.kin .row span:hover{-webkit-text-stroke-color:var(--acc)}
+.kin .row em{font-style:normal;color:var(--acc);-webkit-text-stroke:0;font-size:.4em;align-self:center}
+.kin .a{animation:slide 40s linear infinite}.kin .b{animation:slideR 46s linear infinite;margin-top:10px}
+@keyframes slideR{from{transform:translateX(calc(-50% - 22px))}to{transform:none}}
+
+
+.pulse{fill:var(--acc);filter:drop-shadow(0 0 4px var(--acc))}
+.btn.mag{transition:color .3s,box-shadow .3s,border-color .3s,transform .25s cubic-bezier(.2,.7,.2,1)}
+@media(max-width:600px){.kin{padding:50px 0 10px}.kin .row{gap:26px}}
+@media(prefers-reduced-motion:reduce){#intro{display:none}.split .w>span{transform:none}.hero h1 span{-webkit-text-fill-color:#fff}}
+
+/* ===== FX layer 2 ===== */
+@property --ang{syntax:'<angle>';initial-value:0deg;inherits:false}
+@keyframes spinb{to{--ang:360deg}}
+.gb{position:relative}
+.gb::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:2;background:conic-gradient(from var(--ang),transparent 0 62%,rgba(185,212,255,.0) 64%,rgba(185,212,255,.85) 80%,#fff 84%,rgba(185,212,255,0) 92%,transparent);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:spinb 6s linear infinite}
+
+.pill{display:inline-flex;align-items:center;gap:10px;margin-bottom:30px;padding:8px 16px 8px 12px;border-radius:999px;border:1px solid #2a2a2a;background:rgba(10,10,10,.7);backdrop-filter:blur(8px);font-size:14px;color:#cfcfcf;animation:up 1s .1s cubic-bezier(.2,.7,.2,1) both}
+.pill .dot{position:relative;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.pill .dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--acc);animation:ping 1.8s ease-out infinite}
+.pill b{font-weight:500;color:#fff}
+.pill .typ{min-width:1ch;color:#cfcfcf}
+.pill .typ::after{content:"";display:inline-block;width:1px;height:1em;margin-left:2px;vertical-align:-.15em;background:#cfcfcf;animation:blink 1s steps(1) infinite}
+@keyframes ping{from{transform:scale(.6);opacity:1}to{transform:scale(2);opacity:0}}
+
+.reveal{filter:blur(8px);transition:opacity 1s cubic-bezier(.2,.7,.2,1),transform 1s cubic-bezier(.2,.7,.2,1),filter 1s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{filter:none}
+
+.feat .ic{animation:float 5s ease-in-out infinite}.feat article:nth-child(2) .ic{animation-delay:-1.2s}.feat article:nth-child(3) .ic{animation-delay:-2.4s}.feat article:nth-child(4) .ic{animation-delay:-3.6s}
+
+.btn,.cd,.rc,.tl button,.cap{position:relative;overflow:hidden}
+.rip{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(185,212,255,.35),rgba(185,212,255,0) 70%);transform:translate(-50%,-50%) scale(0);animation:rip .7s cubic-bezier(.2,.7,.2,1) forwards;z-index:3}
+@keyframes rip{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+
+#capabilities{overflow-x:clip}
+.orbit{position:relative;width:min(400px,64vw);aspect-ratio:1;margin:40px auto 110px}
+.orbit .r{position:absolute;border-radius:50%;inset:0;border:1px dashed #2e2e2e}
+.orbit .r2{inset:17%;border:1px solid #1d1d1d}
+.orbit .r3{inset:30%;border:1px solid #262626;background:radial-gradient(circle,rgba(185,212,255,.08),transparent 70%)}
+.orbit .sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 78%,rgba(185,212,255,.16) 96%,transparent);animation:orb 7s linear infinite;-webkit-mask:radial-gradient(circle,transparent 29%,#000 30%);mask:radial-gradient(circle,transparent 29%,#000 30%)}
+.orbit .rot{position:absolute;inset:0;animation:orb 28s linear infinite}
+.orbit .rot2{position:absolute;inset:17%;animation:orb 16s linear infinite reverse}
+.orbit .rot2 i{position:absolute;width:6px;height:6px;margin:-3px;border-radius:50%;background:#bdbdbd;box-shadow:0 0 8px #fff}
+.orbit .node{position:absolute;transform:translate(-50%,-50%)}
+.orbit .node>div{display:flex;flex-direction:column;align-items:center;gap:8px;animation:orb 28s linear infinite reverse}
+.orbit .node .o{width:54px;height:54px;border-radius:50%;background:#0b0b0b;border:1px solid #3a3a3a;display:grid;place-items:center;box-shadow:0 0 0 6px #000,0 0 22px rgba(185,212,255,.12);transition:border-color .3s}
+.orbit .node:hover .o{border-color:var(--acc)}
+.orbit .node svg{width:24px;height:24px;fill:none;stroke:#e6e6e6;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.orbit .node span{font-size:13px;color:#cfcfcf;background:#000;padding:0 6px}
+.orbit .core{position:absolute;inset:37%;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2a2a2a,#050505 75%);border:1px solid #444;box-shadow:0 0 40px rgba(185,212,255,.18)}
+.orbit .core svg{width:56%;filter:drop-shadow(0 0 10px rgba(255,255,255,.6))}
+.orbit .core::before,.orbit .core::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:1px solid rgba(185,212,255,.5);animation:wave 3s ease-out infinite}
+.orbit .core::after{animation-delay:1.5s}
+@keyframes orb{to{transform:rotate(360deg)}}
+@keyframes wave{from{transform:scale(1);opacity:.9}to{transform:scale(2.3);opacity:0}}
+
+.nav.open .links a{animation:fadeup .45s cubic-bezier(.2,.7,.2,1) both}
+.nav.open .links a:nth-child(2){animation-delay:.04s}.nav.open .links a:nth-child(3){animation-delay:.08s}.nav.open .links a:nth-child(4){animation-delay:.12s}.nav.open .links a:nth-child(5){animation-delay:.16s}.nav.open .links a:nth-child(6){animation-delay:.2s}.nav.open .links a:nth-child(7){animation-delay:.24s}.nav.open .links a:nth-child(8){animation-delay:.28s}
+
+.scr{font-variant-ligatures:none}
+@media(max-width:600px){
+ .road{position:relative;padding-left:34px!important}
+ .road::before{content:"";position:absolute;left:8px;top:16px;bottom:16px;width:1.5px;background:repeating-linear-gradient(#444 0 4px,transparent 4px 9px)}
+ .road::after{content:"";position:absolute;left:8px;top:16px;bottom:16px;width:1.5px;background:var(--acc);box-shadow:0 0 8px var(--acc);transform-origin:top;transform:scaleY(var(--rp,0))}
+ .road>div{position:relative}
+ .road>div::before{content:"";position:absolute;left:-32px;top:6px;width:12px;height:12px;border-radius:50%;background:#000;border:2px solid #555;z-index:1;transition:background .4s,border-color .4s,box-shadow .4s}
+ .road>div.hit::before{background:var(--acc);border-color:var(--acc);box-shadow:0 0 12px var(--acc)}
+ .pill{font-size:12.5px;margin-bottom:22px}
+}
+@media(prefers-reduced-motion:reduce){.reveal{filter:none}.gb::before{display:none}}
+
+/* performance: pause off-screen motion, lighter effects on phones */
+.off,.off *{animation-play-state:paused!important}
+@media(max-width:600px){
+ .reveal{filter:none}
+ .gb::before{animation-duration:9s}
+ .glow::before,.gwrap::after{filter:none}
+ .nav.solid,.pill{backdrop-filter:none;-webkit-backdrop-filter:none}
+ .nav.solid{background:rgba(0,0,0,.94)}
+}
+
+/* ===== FX layer 3 ===== */
+.lit .lw{color:#3b3b3b;transition:color .35s ease}
+.lit .lw.on{color:#d9d9d9}
+.lead.lit .lw.on{color:#f0f0f0}
+
+.tl{position:relative}
+.tl button{z-index:1}
+.tli{position:absolute;z-index:0;border-radius:4px;background:#0d0d0d;box-shadow:inset 2px 0 0 var(--acc);transition:top .45s cubic-bezier(.2,.7,.2,1),left .45s cubic-bezier(.2,.7,.2,1),width .45s cubic-bezier(.2,.7,.2,1),height .45s cubic-bezier(.2,.7,.2,1);pointer-events:none}
+.tl.has-ind button[aria-selected=true]{background:transparent!important;box-shadow:none!important;border-color:transparent!important}
+
+.wm{position:relative;margin:70px auto 0;max-width:1240px;text-align:center;font-weight:700;font-size:clamp(72px,19vw,270px);line-height:.85;letter-spacing:.01em;user-select:none;color:transparent;-webkit-text-stroke:1px #222;overflow:hidden;padding-bottom:.04em}
+.wm span{position:absolute;inset:0;color:transparent;-webkit-text-stroke:0;background:linear-gradient(100deg,transparent 30%,rgba(185,212,255,.55) 48%,#fff 50%,rgba(185,212,255,.55) 52%,transparent 70%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;animation:wmSweep 7s ease-in-out infinite}
+@keyframes wmSweep{0%{background-position:120% 0}60%,100%{background-position:-60% 0}}
+
+.btn.pri::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.85),transparent);transform:skewX(-20deg);animation:shine 4.5s 2.5s ease-in-out infinite;pointer-events:none}
+@keyframes shine{0%{left:-60%}30%,100%{left:130%}}
+
+.divl{position:relative;height:1px;max-width:1240px;margin:0 auto;background:linear-gradient(90deg,transparent,#262626 20%,#262626 80%,transparent);overflow:hidden}
+.divl::after{content:"";position:absolute;top:0;left:-20%;width:18%;height:1px;background:linear-gradient(90deg,transparent,var(--acc),#fff,var(--acc),transparent);animation:travel 5s linear infinite}
+@keyframes travel{to{left:110%}}
+
+.rail::after{content:"";position:absolute;left:0;right:0;top:50%;height:1.5px;margin-top:-.5px;background:linear-gradient(90deg,var(--acc),#fff);box-shadow:0 0 10px var(--accd);transform-origin:left;transform:scaleX(0);transition:transform 2.2s cubic-bezier(.6,0,.2,1) .2s}
+.rail.in::after{transform:scaleX(1)}
+.rail i{z-index:1}
+
+.vsx{display:grid;place-items:center}
+.vsx span{position:relative;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;border:1px solid #333;background:radial-gradient(circle,#1a1a1a,#050505);font-weight:600;letter-spacing:.04em}
+.vsx span::before,.vsx span::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:1px solid rgba(185,212,255,.5);animation:wave 2.8s ease-out infinite}
+.vsx span::after{animation-delay:1.4s}
+
+.rc .art svg{animation:kb 16s ease-in-out infinite alternate}
+@keyframes kb{from{transform:scale(1) translate(0,0)}to{transform:scale(1.09) translate(-2%,-2%)}}
+
+.logo svg{transition:transform .5s cubic-bezier(.3,1.6,.5,1)}
+.logo:hover svg{transform:rotate(-10deg) scale(1.1)}
+
+.cur{position:fixed;left:0;top:0;z-index:300;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:1px solid rgba(185,212,255,.7);pointer-events:none;opacity:0;transition:width .25s,height .25s,margin .25s,background .25s,opacity .3s,border-color .25s}
+.cur.on{opacity:1}
+.cur.big{width:60px;height:60px;margin:-30px 0 0 -30px;background:rgba(185,212,255,.08);border-color:var(--acc)}
+.cur.down{width:24px;height:24px;margin:-12px 0 0 -12px}
+@media(max-width:900px){.tli{border-radius:999px;background:#161616;box-shadow:inset 0 0 0 1px var(--acc)}}
+@media(max-width:600px){.wm{margin-top:50px;-webkit-text-stroke:1px #2a2a2a}.vsx span{width:48px;height:48px;font-size:14px}}
+@media(prefers-reduced-motion:reduce){.lit .lw{color:inherit!important}.cur{display:none}}
+
+/* ===== FX layer 4 ===== */
+.feat{position:relative}
+.fline{position:absolute;left:24px;right:24px;top:136px;height:1px;background:repeating-linear-gradient(90deg,#333 0 5px,transparent 5px 11px);pointer-events:none;z-index:0}
+.fline::after{content:"";position:absolute;top:-1px;left:0;width:90px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,var(--acc),#fff);box-shadow:0 0 12px var(--acc);animation:flineX 4.5s cubic-bezier(.6,0,.4,1) infinite}
+@keyframes flineX{from{left:-90px}to{left:100%}}
+.feat article{position:relative;z-index:1}
+.feat .ic{background:radial-gradient(circle,#000 58%,transparent 60%)}
+
+@keyframes flipIn{from{opacity:0;transform:perspective(800px) rotateX(-28deg) translateY(36px)}to{opacity:1;transform:none}}
+.panel.on .cd{animation:flipIn .75s cubic-bezier(.2,.7,.2,1) both}
+.panel.on .cd:nth-child(2){animation-delay:.1s}.panel.on .cd:nth-child(3){animation-delay:.2s}
+.panel.on>h3,.panel.on>h4,.panel.on>p{animation:fadeup .6s cubic-bezier(.2,.7,.2,1) both}
+.panel.on>h4{animation-delay:.06s}.panel.on>p{animation-delay:.12s}
+
+.uline{display:block;width:min(300px,72%);height:22px;margin:4px 0 0 -4px;overflow:visible}
+.uline path{fill:none;stroke:var(--acc);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:340;stroke-dashoffset:340;filter:drop-shadow(0 0 6px rgba(185,212,255,.6));transition:stroke-dashoffset 1.4s cubic-bezier(.6,0,.2,1) .7s}
+.reveal.in .uline path{stroke-dashoffset:0}
+
+.cap{transition:border-color .5s,background .5s,box-shadow .5s,transform .5s}
+.cap.hl{border-color:rgba(185,212,255,.55);background:#0d0d0d;box-shadow:0 0 30px rgba(185,212,255,.08);transform:translateY(-4px)}
+.cap.hl .o{box-shadow:0 0 0 1px var(--acc),0 0 16px rgba(185,212,255,.35)}
+.cap .o{transition:box-shadow .5s}
+
+.stitle h2.sh{background:linear-gradient(100deg,#fff 0 38%,#b9d4ff 46%,#fff 50%,#b9d4ff 54%,#fff 62% 100%);background-size:320% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sheenOnce 1.6s ease-out forwards}
+@keyframes sheenOnce{from{background-position:100% 0}to{background-position:0 0}}
+
+/* ===== FX layer 5: 3D hero mark, cinematic scroll, card deck, bolder colour ===== */
+/* 1. hero 3D mark */
+.m3d{position:relative;width:clamp(92px,13vw,132px);aspect-ratio:60/52;margin:0 auto 26px;perspective:700px;cursor:grab;touch-action:pan-y;animation:up 1s .05s cubic-bezier(.2,.7,.2,1) both}
+.m3d:active{cursor:grabbing}
+.m3d .rig{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
+.m3d .rig.spin{animation:spin3d 12s linear infinite}
+@keyframes spin3d{from{transform:rotateX(8deg) rotateY(-18deg)}to{transform:rotateX(8deg) rotateY(342deg)}}
+.m3d .ly{position:absolute;inset:0;width:100%;height:100%}
+.m3d .halo{position:absolute;inset:-60%;border-radius:50%;background:radial-gradient(circle,rgba(185,212,255,.28),rgba(185,212,255,.07) 38%,transparent 66%);animation:haloP 3.6s ease-in-out infinite;pointer-events:none}
+@keyframes haloP{50%{opacity:.55;transform:scale(1.08)}}
+.m3d .shadow{position:absolute;left:10%;right:10%;bottom:-34%;height:16%;border-radius:50%;background:radial-gradient(closest-side,rgba(185,212,255,.3),transparent);animation:shad 6s ease-in-out infinite}
+@keyframes shad{50%{transform:scaleX(.7);opacity:.6}}
+
+/* 2. cinematic pinned scene */
+.cine{position:relative;height:320vh}
+.cine-pin{position:sticky;top:0;height:100vh;height:100svh;display:grid;place-items:center;overflow:hidden}
+.cine-rings{position:absolute;left:50%;top:50%;width:0;height:0}
+.cine-rings i{position:absolute;left:50%;top:50%;border-radius:50%;border:1px solid rgba(185,212,255,.18);transform:translate(-50%,-50%)}
+.cine-core{position:absolute;left:50%;top:50%;width:clamp(70px,10vw,110px);aspect-ratio:60/52;transform:translate(-50%,-250%);filter:drop-shadow(0 0 18px rgba(185,212,255,.5))}
+.cine-w{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
+.cine-w div{position:absolute;opacity:0;will-change:transform,opacity}
+.cine-w b{display:block;font-weight:700;font-size:clamp(54px,13vw,170px);line-height:1;letter-spacing:-.02em;background:linear-gradient(180deg,#fff 20%,#b9d4ff 80%,#6f8fc4);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.cine-w span{display:block;margin-top:18px;font-size:clamp(15px,1.8vw,19px);color:#bdbdbd;font-weight:300}
+.cine-prog{position:absolute;left:50%;bottom:9%;display:flex;gap:10px;transform:translateX(-50%)}
+.cine-prog i{width:34px;height:2px;border-radius:2px;background:#222;overflow:hidden;position:relative}
+.cine-prog i b{position:absolute;inset:0;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+.cine-hint{position:absolute;left:50%;top:11%;transform:translateX(-50%);font-size:13px;color:#6a6a6a;white-space:nowrap}
+
+/* 3. 3D card deck */
+#principles{padding-bottom:40px}
+.deck-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:60px;align-items:center}
+.deck-copy h3{font-weight:400;font-size:clamp(26px,3vw,34px);line-height:1.25}
+.deck-copy p{color:var(--mute);font-weight:300;margin-top:16px;max-width:460px}
+.deck-ctl{display:flex;align-items:center;gap:12px;margin-top:30px}
+.deck-ctl button{width:48px;height:48px;border-radius:50%;border:1px solid #333;background:#0a0a0a;color:#fff;font-size:18px;transition:border-color .3s,background .3s}
+.deck-ctl button:hover{border-color:var(--acc);background:#111}
+.deck-dots{display:flex;gap:8px;margin-left:8px}
+.deck-dots i{width:8px;height:8px;border-radius:50%;background:#333;transition:background .3s,width .3s}
+.deck-dots i.on{width:22px;border-radius:5px;background:var(--acc)}
+.deck{position:relative;height:440px;perspective:1100px;touch-action:pan-y;user-select:none}
+.dk{position:absolute;inset:0 0 auto;height:400px;border-radius:24px;padding:34px 30px;border:1px solid #2c2c2c;background:linear-gradient(160deg,#171717,#060606 60%);box-shadow:0 30px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.08);transform-origin:50% 100%;transition:transform .6s cubic-bezier(.2,.7,.2,1),opacity .6s,filter .6s;overflow:hidden;cursor:grab;display:flex;flex-direction:column}
+.dk.drag{transition:none;cursor:grabbing}
+.dk::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.10) 45%,rgba(185,212,255,.14) 50%,transparent 62%);background-size:250% 100%;background-position:var(--gx,80%) 0;transition:background-position .6s}
+.dk::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--acc),transparent);opacity:.8}
+.dk .big-ic{width:96px;height:96px;border-radius:24px;display:grid;place-items:center;background:radial-gradient(circle at 40% 30%,#2a2a2a,#0a0a0a);border:1px solid #333;box-shadow:0 0 40px rgba(185,212,255,.12)}
+.dk .big-ic svg{width:48px;height:48px;fill:none;stroke:#e9f1ff;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 8px rgba(185,212,255,.6))}
+.dk h4{margin:auto 0 0;font-weight:600;font-size:30px;line-height:1.15;background:linear-gradient(180deg,#fff 30%,#b9d4ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.dk .ln{color:#fff;font-size:16px;margin-top:8px}
+.dk p{color:var(--mute);font-size:15px;font-weight:300;line-height:1.65;margin-top:10px}
+
+/* 4. bolder colour */
+.split .w>span{background:linear-gradient(180deg,#fff 35%,#cfe0ff 75%,#9fb6d9);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.cd,.pc,.cap,.rc{box-shadow:inset 0 1px 0 rgba(185,212,255,.08)}
+.cd:hover,.rc:hover,.cap:hover{border-color:rgba(185,212,255,.5);box-shadow:inset 0 1px 0 rgba(185,212,255,.3),0 0 34px rgba(185,212,255,.10)}
+.btn.pri{box-shadow:0 0 0 0 transparent,0 10px 40px rgba(185,212,255,.18)}
+.stitle h2{text-shadow:0 0 30px rgba(185,212,255,.18)}
+.road h3{color:#e3edff}
+.win .bar{box-shadow:inset 0 -1px 0 rgba(185,212,255,.12)}
+.flow .fx{transition:opacity .5s ease,transform .5s ease}
+.flow .fx.hid{opacity:0}
+
+@media(max-width:900px){.deck-wrap{grid-template-columns:1fr;gap:34px}.deck{max-width:420px;width:100%;margin:0 auto}}
+@media(max-width:600px){.deck{height:400px}.dk{height:360px;padding:28px 24px}.dk h4{font-size:26px}.dk .big-ic{width:80px;height:80px}.cine{height:280vh}.cine-core{transform:translate(-50%,-215%)}}
+@media(prefers-reduced-motion:reduce){
+ .cine{height:auto}.cine-pin{position:relative;height:auto;padding:80px 20px}.cine-w{position:relative;display:flex;flex-direction:column;gap:30px}.cine-w div{position:relative;opacity:1}.cine-core,.cine-rings,.cine-prog,.cine-hint{display:none}
+ .split .w>span{-webkit-text-fill-color:#fff;background:none}
+}
+
+.illu{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:400;color:#8a8a8a;border:1px dashed #3a3a3a;border-radius:999px;padding:3px 10px;letter-spacing:.01em;white-space:nowrap}
+.illu::before{content:"";width:5px;height:5px;border-radius:50%;background:#6a6a6a}
+.win .bar .illu{margin-left:auto}.win .bar .illu+em{margin-left:12px}
+.vs-note{display:flex;justify-content:center;margin-top:18px}
+.gstat .illu{margin-right:4px}
+.gtx .gstat{font-size:13px;line-height:1.5;color:#9a9a9a;flex-wrap:wrap;row-gap:6px}.gtx .gstat b{font-size:13px}
+.cine-hint{display:flex;align-items:center;gap:10px}
+
+/* ===== Try Cazren (live AI) ===== */
+#try{padding-top:10px}
+.tryw{max-width:980px;margin:0 auto;border:1px solid #2a2a2a;border-radius:24px;overflow:hidden;background:linear-gradient(180deg,#0c0c0c,#050505)}
+.tryh{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid #1c1c1c;background:#0f0f0f}
+.tryh svg{width:30px;height:26px}
+.tryh b{font-weight:500;font-size:17px}
+.tryh .st{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:#8a8a8a}
+.tryh .st i{width:8px;height:8px;border-radius:50%;background:#555}
+.tryh .st.ok i{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.tryh .st.no i{background:#a65}
+.tryh .st.off i{background:#9fb6d9}
+.msg-a .src{display:inline-block;margin-top:10px;font-size:11.5px;color:#777;border:1px dashed #333;border-radius:999px;padding:2px 10px}
+.phase{display:flex;gap:8px;padding:14px 22px 0;flex-wrap:wrap}
+.phase span{font-size:12.5px;padding:6px 12px;border-radius:999px;border:1px solid #262626;color:#777;transition:all .4s}
+.phase span.on{border-color:var(--acc);color:#fff;background:#111;box-shadow:0 0 12px rgba(185,212,255,.15)}
+.phase span.done{color:#cfcfcf;border-color:#444}
+.log{height:min(56vh,460px);overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:16px;scroll-behavior:smooth}
+.msg-u{align-self:flex-end;max-width:80%;background:#1a1a1a;border:1px solid #2c2c2c;border-radius:18px 18px 4px 18px;padding:11px 16px;font-size:15px;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-a{align-self:flex-start;max-width:92%;display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px}
+.msg-a>svg{width:30px;height:26px;margin-top:2px}
+.msg-a .bd{font-size:15px;line-height:1.7;color:#cfcfcf;overflow-wrap:anywhere}
+.msg-a .bd h4{margin:14px 0 4px;font-size:14px;font-weight:600;color:var(--acc);display:flex;align-items:center;gap:8px}
+.msg-a .bd h4:first-child{margin-top:0}
+.msg-a .bd h4::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.msg-a .bd ul{margin:4px 0 0;padding-left:18px}.msg-a .bd li{margin:3px 0}
+.msg-a .bd p{margin:4px 0}
+.msg-a .bd strong{color:#fff;font-weight:500}
+.msg-a.err .bd{color:#ffb4a8}
+.think{display:inline-flex;gap:5px;padding:8px 0}.think i{width:6px;height:6px;border-radius:50%;background:#888;animation:thk 1.2s infinite}.think i:nth-child(2){animation-delay:.15s}.think i:nth-child(3){animation-delay:.3s}
+@keyframes thk{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
+.empty{margin:auto;text-align:center;color:#777;font-size:14.5px;max-width:420px}
+.empty svg{width:54px;height:46px;margin-bottom:12px;opacity:.9}
+.chips2{display:flex;gap:8px;flex-wrap:wrap;padding:0 22px 12px}
+.chips2 button{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #2c2c2c;background:#0a0a0a;color:#cfcfcf;font-size:13px;transition:border-color .25s,color .25s}
+.chips2 button:hover{border-color:var(--acc);color:#fff}
+.tryf{display:flex;gap:10px;padding:14px 16px 16px;border-top:1px solid #1c1c1c;background:#080808}
+.tryf textarea{flex:1;min-height:48px;max-height:160px;resize:none;border-radius:14px;border:1px solid #333;background:#121212;color:#fff;font:16px/1.5 Lexend,sans-serif;padding:12px 14px;transition:border-color .25s}
+.tryf textarea:focus{outline:0;border-color:var(--acc)}
+.tryf .send{width:48px;height:48px;flex:none;border-radius:50%;border:0;background:linear-gradient(180deg,#fff,#cfcfcf);color:#000;font-size:19px;display:grid;place-items:center;transition:transform .2s,opacity .2s}
+.tryf .send:disabled{opacity:.4;cursor:not-allowed}
+.tryf .send:not(:disabled):hover{transform:scale(1.06)}
+.tryf .stop{display:none}
+.tryn{max-width:980px;margin:14px auto 0;color:#6f6f6f;font-size:12.5px;text-align:center;padding:0 10px}
+.tryn button{background:none;border:0;color:#9a9a9a;text-decoration:underline;font:inherit;padding:0}
+@media(max-width:600px){.tryw{border-radius:18px}.log{height:58vh;padding:16px}.msg-u{max-width:88%}.phase,.chips2{padding-left:16px;padding-right:16px}}
+
+/* API key panel */
+.tryh .st{white-space:nowrap}
+.keyb{white-space:nowrap;flex:none;margin-left:12px;min-height:34px;padding:0 14px;border-radius:999px;border:1px solid #333;background:#0b0b0b;color:#cfcfcf;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;transition:border-color .25s,color .25s}
+.keyb:hover{border-color:var(--acc);color:#fff}
+.keyp{display:none;padding:16px 22px 18px;border-bottom:1px solid #1c1c1c;background:#090909}
+.keyp.on{display:block;animation:fadeup .35s cubic-bezier(.2,.7,.2,1)}
+.keyp .kr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:12px}
+.keyp label{display:block;font-size:12.5px;color:#9a9a9a}
+.keyp input{display:block;width:100%;margin-top:6px;height:44px;border-radius:10px;border:1px solid #333;background:#121212;color:#fff;font:15px Lexend,sans-serif;padding:0 14px}
+.keyp input:focus{outline:0;border-color:var(--acc)}
+.keyp .ka{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+.keyp .ka button{min-height:40px;padding:0 18px;border-radius:999px;border:1px solid #444;background:#1a1a1a;color:#fff;font:14px Lexend,sans-serif}
+.keyp .ka .pri2{background:linear-gradient(180deg,#fff,#cfcfcf);color:#000;border-color:#fff}
+.keyp .ka span{font-size:12.5px;color:#8a8a8a}
+.keyp .kw{margin-top:12px;font-size:12px;line-height:1.6;color:#8a8a8a}
+.keyp .kw b{color:#e8c9a0;font-weight:500}
+@media(max-width:600px){.tryh{padding:12px 14px;gap:8px}.tryh b{font-size:15px}.tryh .st{font-size:11.5px}.keyp .kr{grid-template-columns:1fr}.keyp{padding:14px 16px 16px}.keyb{margin-left:8px;padding:0 11px}}
+
+/* ===== Try Cazren polish ===== */
+.tryw.gb{border-color:#1f1f1f}
+.tryw{box-shadow:0 40px 90px rgba(0,0,0,.6),0 0 60px rgba(185,212,255,.05)}
+.tryh>svg{transition:filter .4s,transform .4s}
+.tryw.busy .tryh>svg{filter:drop-shadow(0 0 10px rgba(185,212,255,.8));animation:thinkSpin 1.6s ease-in-out infinite}
+@keyframes thinkSpin{50%{transform:rotate(-12deg) scale(1.08)}}
+.phase{position:relative;gap:0;padding-top:16px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.phase::-webkit-scrollbar{display:none}
+.phase span{flex:none;margin-right:26px;position:relative}
+.phase span:not(:last-child)::after{content:"";position:absolute;left:100%;top:50%;width:26px;height:1.5px;background:#262626}
+.phase span.done:not(:last-child)::after{background:linear-gradient(90deg,var(--acc),#555)}
+.phase span.on{animation:phPulse 1.4s ease-in-out infinite}
+@keyframes phPulse{50%{box-shadow:0 0 0 4px rgba(185,212,255,.08),0 0 18px rgba(185,212,255,.25)}}
+.msg-u,.msg-a{animation:msgIn .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes msgIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.msg-u{background:linear-gradient(160deg,#222,#141414);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.msg-a>svg{filter:drop-shadow(0 0 6px rgba(185,212,255,.35))}
+.msg-a.live .bd::after{content:"";display:inline-block;width:8px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--acc);box-shadow:0 0 8px var(--acc);animation:blink 1s steps(1) infinite}
+.acts{grid-column:2;display:flex;gap:8px;margin-top:2px;opacity:0;transform:translateY(4px);transition:opacity .35s,transform .35s}
+.msg-a.fin .acts{opacity:1;transform:none}
+.acts button{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid #2c2c2c;background:#0b0b0b;color:#aaa;font:12.5px Lexend,sans-serif;display:inline-flex;align-items:center;gap:6px;transition:border-color .25s,color .25s}
+.acts button:hover{border-color:var(--acc);color:#fff}
+.acts svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.empty{position:relative}
+.empty .orb{position:relative;width:120px;height:120px;margin:0 auto 18px}
+.empty .orb svg.core2{position:absolute;left:50%;top:50%;width:54px;height:46px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 14px rgba(185,212,255,.5))}
+.empty .orb i{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(185,212,255,.22)}
+.empty .orb i:nth-child(2){inset:14px;border-style:dashed;animation:orb 14s linear infinite}
+.empty .orb i:nth-child(3){inset:-10px;border-color:rgba(185,212,255,.1);animation:orb 22s linear infinite reverse}
+.empty .orb b{position:absolute;left:50%;top:-3px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.chips2 button{position:relative;overflow:hidden}
+.chips2 button::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:30%;background:linear-gradient(100deg,transparent,rgba(185,212,255,.18),transparent);animation:chipSh 5s ease-in-out infinite}
+.chips2 button:nth-child(2)::after{animation-delay:.6s}.chips2 button:nth-child(3)::after{animation-delay:1.2s}
+@keyframes chipSh{0%{left:-40%}25%,100%{left:120%}}
+.tryf{position:relative}
+.tryf textarea{transition:border-color .25s,box-shadow .25s}
+.tryf textarea:focus{box-shadow:0 0 0 4px rgba(185,212,255,.08)}
+.tryf .send:not(:disabled){box-shadow:0 0 0 0 rgba(185,212,255,.45);animation:sendP 2.4s ease-out infinite}
+@keyframes sendP{0%{box-shadow:0 0 0 0 rgba(185,212,255,.4)}70%,100%{box-shadow:0 0 0 12px rgba(185,212,255,0)}}
+.tryw.busy .tryf .send{animation:none}
+@media(prefers-reduced-motion:reduce){.msg-a.live .bd::after{display:none}}
+
+/* ===== Ambient background layer ===== */
+.bgfx{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict}
+.bgfx .aur{position:absolute;width:80vmax;height:80vmax;border-radius:50%;opacity:.65;will-change:transform;transition:opacity 1.6s ease}
+.bgfx .a1{left:-30vmax;top:-25vmax;background:radial-gradient(circle,rgba(120,160,230,.13),rgba(120,160,230,.04) 35%,transparent 62%);animation:aurA 38s ease-in-out infinite alternate}
+.bgfx .a2{right:-35vmax;top:20vh;background:radial-gradient(circle,rgba(185,212,255,.10),rgba(185,212,255,.03) 35%,transparent 62%);animation:aurB 46s ease-in-out infinite alternate}
+.bgfx .a3{left:10vw;bottom:-45vmax;background:radial-gradient(circle,rgba(150,200,230,.09),transparent 60%);animation:aurC 52s ease-in-out infinite alternate}
+@keyframes aurA{to{transform:translate(18vmax,14vmax) scale(1.15)}}
+@keyframes aurB{to{transform:translate(-16vmax,-10vmax) scale(.9)}}
+@keyframes aurC{to{transform:translate(12vmax,-14vmax) scale(1.1)}}
+.bgfx .hexg{position:absolute;inset:-200px 0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 1 54 16v30L28 61 2 46V16Z M28 61v36 M2 16-26 1 M54 16 82 1' fill='none' stroke='%23b9d4ff' stroke-opacity='.15' stroke-width='1'/%3E%3C/svg%3E");background-size:56px 97px;-webkit-mask:radial-gradient(ellipse 70% 55% at 50% 45%,#000 0,rgba(0,0,0,.35) 55%,transparent 80%);mask:radial-gradient(ellipse 70% 55% at 50% 45%,#000 0,rgba(0,0,0,.35) 55%,transparent 80%);opacity:.75;will-change:transform}
+.bgfx .grain{position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");background-size:160px;opacity:.045;mix-blend-mode:screen}
+.bgfx .glow2{position:absolute;width:560px;height:560px;margin:-280px 0 0 -280px;border-radius:50%;background:radial-gradient(circle,rgba(185,212,255,.07),transparent 65%);opacity:0;transition:opacity .6s;will-change:transform}
+.bgfx.ptr .glow2{opacity:1}
+.bgfx .vig{position:absolute;inset:0;background:radial-gradient(ellipse 120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.65))}
+.bgfx[data-zone=agent] .a2,.bgfx[data-zone=try] .a2{opacity:1.4}
+.bgfx[data-zone=agent] .a1{opacity:.6}
+.bgfx[data-zone=execution] .a3,.bgfx[data-zone=principles] .a3{opacity:1.6}
+.bgfx[data-zone=capabilities] .a1,.bgfx[data-zone=capabilities] .a2{opacity:1.5}
+.bgfx[data-zone=research] .a1{opacity:.5}.bgfx[data-zone=research] .a3{opacity:1.4}
+.bgfx[data-zone=about] .a3{opacity:1.8}
+footer{position:relative}
+footer::before{content:"";position:absolute;left:10%;right:10%;top:-1px;height:1px;background:linear-gradient(90deg,transparent,rgba(185,212,255,.6),transparent);box-shadow:0 0 30px 6px rgba(185,212,255,.12)}
+@media(max-width:600px){.bgfx .aur{width:120vmax;height:120vmax}.bgfx .hexg{opacity:.55}.bgfx .grain{display:none}}
+@media(prefers-reduced-motion:reduce){.bgfx .aur{animation:none}}
+
+/* hero fits its content on small or short screens */
+@media(max-width:600px){.hero{height:auto;min-height:100vh;min-height:100svh;max-height:none;padding:104px 0 64px}.hero .in{padding-top:0}}
+@media(min-width:601px) and (max-height:820px){.hero{height:auto;min-height:100vh;max-height:none;padding:110px 0 70px}}
+@media(max-width:600px){.ca{border-radius:18px;padding:10px;gap:10px;flex-wrap:wrap;justify-content:center}.ca code{flex:1 1 100%;text-align:center;font-size:12.5px;order:2}.ca .lab{order:1}.ca .cpy{order:3;width:100%;justify-content:center}}
+
+/* ===== FX layer 6: hex light sweep, tap pulses, tilt, title beams ===== */
+.bgfx .hexl{position:absolute;top:0;bottom:0;left:0;width:38vw;background:linear-gradient(90deg,transparent,rgba(185,212,255,.07) 45%,rgba(220,232,255,.10) 50%,rgba(185,212,255,.07) 55%,transparent);transform:translate3d(-60vw,0,0) skewX(-14deg);animation:hexSweep 11s ease-in-out infinite;will-change:transform}
+@keyframes hexSweep{0%,15%{transform:translate3d(-60vw,0,0) skewX(-14deg)}60%,100%{transform:translate3d(130vw,0,0) skewX(-14deg)}}
+.tapfx{position:fixed;inset:0;z-index:-1;pointer-events:none;width:100%;height:100%;display:none}
+.tapfx.on{display:block}
+.stitle{position:relative}
+.stitle::after{content:"";position:absolute;left:50%;bottom:44px;width:min(240px,50%);height:1px;transform:translateX(-50%) scaleX(0);background:linear-gradient(90deg,transparent,var(--acc),#fff,var(--acc),transparent);box-shadow:0 0 12px var(--accd);transition:transform 1.2s cubic-bezier(.2,.7,.2,1) .3s}
+.stitle.in::after{transform:translateX(-50%) scaleX(1)}
+.stitle[style*="padding-bottom:28px"]::after{bottom:12px}
+@media(max-width:600px){.stitle::after{bottom:28px}.bgfx .hexl{opacity:.8}}
+@media(prefers-reduced-motion:reduce){.bgfx .hexl{display:none}}
+
+@media(max-width:1040px){.fline{display:none}}
+@media(max-width:900px){
+ .links{height:calc(100dvh - 76px);overflow-y:auto;padding:24px 20px 40px;background:#000!important}
+ .nav .links a{font-size:26px;padding:16px 0;display:flex;justify-content:space-between;align-items:center}
+ .links a::before{content:"→";order:2;font-size:18px;color:#555;transition:color .25s,transform .25s}
+ .links a:hover::before,.links a.on::before{color:var(--acc);transform:translateX(4px)}
+}
+@media(max-width:600px){
+ .fline{display:block;left:24px;right:auto;top:110px;bottom:60px;width:1px;height:auto;background:repeating-linear-gradient(#333 0 5px,transparent 5px 11px)}
+ .fline::after{top:0;left:-1px;width:3px;height:80px;background:linear-gradient(transparent,var(--acc),#fff);animation:flineY 4.5s cubic-bezier(.6,0,.4,1) infinite}
+ .feat article{padding-left:56px}
+ .feat .ic{position:absolute;left:0;top:0;margin:0}
+ .feat h3{margin-top:4px}
+}
+@keyframes flineY{from{top:-80px}to{top:100%}}
+@media(prefers-reduced-motion:reduce){.uline path{stroke-dashoffset:0}.stitle h2.sh{-webkit-text-fill-color:#fff;background:none}}
+
+@media(max-width:1040px){
+ .links{gap:22px}.feat{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:50px}
+ .road{padding:70px 20px 0}.rail{margin:0 30px}
+}
+@media(max-width:900px){
+ .burger{display:block}
+ .links{position:fixed;inset:76px 0 auto;flex-direction:column;gap:0;background:rgba(0,0,0,.96);padding:10px 20px 26px;transform:translateY(-12px);opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;border-bottom:1px solid #1e1e1e}
+ .links a{padding:14px 0;font-size:17px;border-bottom:1px solid #151515}.links a::after{display:none}
+ .nav.open{background:#000;height:76px}.nav.open .links{opacity:1;transform:none;pointer-events:auto}
+ .vs{grid-template-columns:1fr;padding:20px 0 0;gap:14px}.vcard.s svg{max-width:190px;margin:0 auto}.vcard.s{max-width:420px;margin:0 auto;width:100%}
+ .pair{grid-template-columns:1fr}
+ .tabs{grid-template-columns:1fr;gap:28px}.tl{flex-direction:row;flex-wrap:wrap;gap:6px}.tl button{flex:1 1 auto;text-align:center;white-space:nowrap;padding:12px 14px;font-size:15px;border:1px solid #222;border-radius:999px}.tl button[aria-selected=true]{background:#161616;border-color:#555}
+ .road{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:30px}
+ .fgrid{grid-template-columns:1fr;gap:60px}
+ .rs,.rsn{padding-left:20px;padding-right:20px}
+}
+@media(max-width:600px){
+ .nav{height:72px}.logo{font-size:15px}
+ .hero{min-height:600px}.ctas{margin-top:46px}.btn{font-size:17px;padding:0 28px}
+ .band{height:480px}.slog{height:300px}.slog li{height:100px}.cube{width:54px;height:44px}.cube.a{left:2%;top:14%}.cube.b{right:2%;bottom:10%}
+ .feat{grid-template-columns:1fr;padding:80px 4px 40px}.feat h3,.feat p{max-width:none}
+ .glow{grid-template-columns:1fr}.gtx{padding:40px 26px 20px}.tiles{-webkit-mask:none;mask:none;padding:0 3px 3px}
+ .hint{display:block}.win{margin-left:0;border-right:1px solid #2a2a2a;border-radius:20px}.win .body{padding:24px 16px}
+ .cards{grid-template-columns:1fr}
+ .rail{display:none}.road{grid-template-columns:1fr;padding-top:10px}
+ .stitle{padding:90px 0 44px}
+ .rs{padding:0 20px 12px;gap:16px}.rc{flex-direction:column;width:min(300px,80vw);min-height:0}.rc .tx{width:100%;padding:26px 22px 24px}.rc .art{order:-1;width:100%;height:220px;border-left:0;border-bottom:1px solid #1a1a1a}.rc h3{font-size:19px}.rc .more{padding-top:20px}
+ 
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<canvas class="tapfx" id="tapfx" aria-hidden="true"></canvas>
+<div class="bgfx" id="bgfx" aria-hidden="true"><div class="aur a1"></div><div class="aur a2"></div><div class="aur a3"></div><div class="hexg" id="hexg"></div><div class="hexl"></div><div class="glow2" id="glow2"></div><div class="grain"></div><div class="vig"></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <linearGradient id="gT" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfcfcf"/></linearGradient>
+  <linearGradient id="gL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bdbdbd"/><stop offset="1" stop-color="#7a7a7a"/></linearGradient>
+  <linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6e6e6"/><stop offset="1" stop-color="#9c9c9c"/></linearGradient>
+  <symbol id="cb" viewBox="0 0 40 46"><path d="M20 1 39 12v22L20 45 1 34V12Z" fill="url(#gL)"/><path d="M20 1 39 12 20 23 1 12Z" fill="url(#gT)"/><path d="M39 12v22L20 45V23Z" fill="url(#gR)"/><path d="M20 15.5 26.5 22 20 28.5 13.5 22Z" fill="#111" opacity=".55"/></symbol>
+  <linearGradient id="gM" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#d4d4d4"/><stop offset="1" stop-color="#8a8a8a"/></linearGradient>
+  <symbol id="mark3b" viewBox="0 0 60 52"><path d="M44 7H17.5L6 26l11.5 19H44" fill="none" stroke="#3d4656" stroke-width="7.5"/><path d="M33 17.5 41.5 26 33 34.5 24.5 26Z" fill="#46546e"/><path d="M44 26h10" stroke="#3a3a3a" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="mark3f" viewBox="0 0 60 52"><path d="M44 7H17.5L6 26l11.5 19H44" fill="none" stroke="url(#gM)" stroke-width="7.5"/><path d="M33 17.5 41.5 26 33 34.5 24.5 26Z" fill="#b9d4ff"/><path d="M44 26h10" stroke="#e6e6e6" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="mark" viewBox="0 0 60 52"><path d="M44 7H17.5L6 26l11.5 19H44" fill="none" stroke="url(#gM)" stroke-width="7.5" stroke-linejoin="miter"/><path d="M33 17.5 41.5 26 33 34.5 24.5 26Z" fill="url(#gM)"/><path d="M44 26h10" stroke="#bdbdbd" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="pair" viewBox="0 0 80 66"><path d="M56 2 76 13.5v23L56 48 36 36.5v-23Z" fill="none" stroke="url(#gM)" stroke-width="3"/><use href="#cb" x="8" y="22" width="34" height="40"/><circle cx="56" cy="25" r="3.2" fill="#b9d4ff"/></symbol>
+ </defs>
+</svg>
+
+<div id="intro" aria-hidden="true"><div class="im"><svg viewBox="0 0 60 52"><path class="s1" d="M44 7H17.5L6 26l11.5 19H44"/><path class="s2" d="M33 17.5 41.5 26 33 34.5 24.5 26Z"/><path class="s3" d="M44 26h10"/></svg><span class="nm"><span>Cazren</span></span></div><div class="bar"><i></i></div></div>
+<div class="sprog" id="sprog" aria-hidden="true"></div>
+<header class="nav" id="nav">
+ <a class="logo" href="#home" aria-label="Cazren home"><svg aria-hidden="true"><use href="#mark"/></svg>Cazren</a>
+ <nav class="links" id="links" aria-label="Main">
+  <a href="#home">Home</a><a href="#agent">Agent</a><a href="#mechanism">Mechanism</a><a href="#try">Try</a><a href="#execution">Execution</a><a href="#capabilities">Capabilities</a><a href="#workflow">Workflow</a><a href="#research">Research</a><a href="#about">About</a>
+ </nav>
+ <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="links"><i></i><i></i><i></i></button>
+</header>
+
+<main>
+<section class="hero" id="home">
+ <canvas id="warp" aria-hidden="true"></canvas>
+ <div class="in">
+  <div class="m3d" id="m3d" aria-hidden="true"><div class="halo"></div><div class="rig" id="rig"><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(0.0px);opacity:1.00"><use href="#mark3f"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-1.6px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-3.2px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-4.8px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-6.4px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-8.0px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-9.6px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-11.2px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-12.8px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-14.4px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-16.0px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-17.6px);opacity:0.90"><use href="#mark3b"/></svg><svg class="ly" viewBox="0 0 60 52" style="transform:translateZ(-19.2px);opacity:0.90"><use href="#mark3b"/></svg></div><div class="shadow"></div></div>
+  <div class="pill" aria-hidden="true"><span class="dot"></span><b>Cazren can</b><span class="typ" id="typ"></span></div>
+  <h1><span>An intelligence</span><span>that gets things done.<i class="caret" aria-hidden="true"></i></span></h1>
+  <p>Cazren turns your intentions into action. An AI agent built to think, execute, evolve, and move complex tasks forward.</p>
+  <div class="ctas"><a class="btn pri" href="#litepaper" data-lp>Explore Cazren<span class="ar" aria-hidden="true">→</span></a><a class="btn ghost" href="#agent">Discover the Agent</a></div>
+ </div>
+</section>
+
+<section class="band" aria-label="What Cazren does">
+ <svg class="cube a" aria-hidden="true"><use href="#pair"/></svg>
+ <svg class="cube b" aria-hidden="true"><use href="#pair"/></svg>
+ <div class="slog"><ul id="slog">
+  <li><span>Understand goals.</span></li><li><span>Reason through instructions.</span></li><li><span>Interact with tools.</span></li><li><span>Execute tasks.</span></li><li><span>Turn ideas into completed outcomes.</span></li>
+ </ul></div>
+ <div class="prog" aria-hidden="true"><i id="prog"></i></div>
+</section>
+<div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><svg viewBox="0 0 18 10"><path d="M1 1l8 7 8-7" stroke="#bbb" stroke-width="1.6" fill="none"/></svg></div>
+
+<section class="cine" id="cine" aria-label="How Cazren works: understand, reason, execute, evolve, complete">
+ <div class="cine-pin">
+  <div class="cine-rings" id="crings" aria-hidden="true"><i style="width:220px;height:220px"></i><i style="width:380px;height:380px"></i><i style="width:560px;height:560px"></i><i style="width:780px;height:780px"></i><i style="width:1040px;height:1040px"></i></div>
+  <svg class="cine-core" id="ccore" viewBox="0 0 60 52" aria-hidden="true"><use href="#mark3f"/></svg>
+  <p class="cine-hint" aria-hidden="true"><span class="illu">Illustration</span>Keep scrolling</p>
+  <div class="cine-w" id="cwords"><div><b>Understand</b><span>goals</span></div><div><b>Reason</b><span>through instructions</span></div><div><b>Execute</b><span>tasks, and interact with tools</span></div><div><b>Evolve</b><span>with changing situations</span></div><div><b>Complete</b><span>ideas into completed outcomes</span></div></div>
+  <div class="cine-prog" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
+ </div>
+</section>
+
+<section id="mechanism" class="wrap" style="padding-top:60px">
+ <h2 class="big split">Built to understand.<br>Designed to execute.</h2>
+ <div class="feat">
+  <div class="fline" aria-hidden="true"></div>
+  <article class="reveal"><svg class="ic" viewBox="0 0 52 52" aria-hidden="true"><use href="#cb" x="10" y="2" width="32" height="37"/><circle cx="26" cy="46" r="2.4" fill="#888"/></svg><h3>Understand Goals</h3><p>Cazren understands objectives and processes complex instructions.</p></article>
+  <article class="reveal d1"><svg class="ic" viewBox="0 0 52 52" aria-hidden="true"><use href="#cb" x="2" y="14" width="22" height="25"/><use href="#cb" x="26" y="2" width="22" height="25"/><path d="M24 22l6-4" stroke="#999" stroke-width="1.5"/></svg><h3>Reason Through Instructions</h3><p>It reasons through steps and determines how to move tasks forward.</p></article>
+  <article class="reveal d2"><svg class="ic" viewBox="0 0 52 52" aria-hidden="true"><use href="#cb" x="4" y="4" width="20" height="23"/><use href="#cb" x="26" y="4" width="20" height="23"/><use href="#cb" x="15" y="24" width="20" height="23"/></svg><h3>Interact with Tools</h3><p>Cazren brings tools, information, systems, and workflows together.</p></article>
+  <article class="reveal d3"><svg class="ic" viewBox="0 0 52 52" aria-hidden="true"><use href="#cb" x="8" y="0" width="36" height="41"/><path d="M8 48h36" stroke="#777" stroke-width="1.5" stroke-dasharray="3 3"/></svg><h3>Completed Outcomes</h3><p>It turns understanding into meaningful action.</p></article>
+ </div>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section id="agent" class="wrap" style="padding-top:40px">
+ <h2 class="big split">The Cazren Agent</h2>
+ <div class="vs reveal d1">
+  <div class="vcard gb">
+   <h3>Autonomous Agent</h3>
+   <svg viewBox="0 0 420 300" role="img" aria-label="Diagram: Cazren loops through plan, tools, memory and action toward the goal">
+    <g font-family="Lexend, system-ui, sans-serif" font-size="12" fill="#fff" text-anchor="middle">
+     <rect x="180" y="10" width="60" height="26" fill="#555"/><text x="210" y="28">Goal</text>
+     <path class="dl" d="M210 38v34"/>
+     <circle cx="210" cy="110" r="34" fill="#000" stroke="#444"/><use href="#mark" x="190" y="92" width="40" height="36"/>
+     <path class="dl" d="M178 128 104 190M242 128 316 190M176 110H96M244 110h80"/>
+     <rect x="30" y="97" width="64" height="26" fill="#555"/><text x="62" y="115">Reason</text>
+     <rect x="326" y="97" width="64" height="26" fill="#555"/><text x="358" y="115">Tools</text>
+     <circle cx="96" cy="210" r="26" fill="#000" stroke="#444"/><use href="#cb" x="84" y="196" width="24" height="28"/>
+     <circle cx="324" cy="210" r="26" fill="#000" stroke="#444"/><use href="#cb" x="312" y="196" width="24" height="28"/>
+     <path class="dl" d="M124 210h172"/>
+     <rect x="64" y="250" width="64" height="26" fill="#555"/><text x="96" y="268" font-size="10.5">Information</text>
+     <rect x="292" y="250" width="64" height="26" fill="#555"/><text x="324" y="268">Action</text>
+     <rect x="178" y="250" width="64" height="26" fill="#777"/><text x="210" y="268">Outcome</text>
+     <path class="dl" d="M210 216v30"/>
+     <circle class="pulse" r="3"><animateMotion dur="1.6s" repeatCount="indefinite" path="M210 38v34"/></circle>
+     <circle class="pulse" r="3"><animateMotion dur="2.2s" repeatCount="indefinite" path="M176 110H96"/></circle>
+     <circle class="pulse" r="3"><animateMotion dur="2.2s" begin=".6s" repeatCount="indefinite" path="M244 110h80"/></circle>
+     <circle class="pulse" r="3"><animateMotion dur="2.6s" repeatCount="indefinite" path="M124 210h172"/></circle>
+     <circle class="pulse" r="3"><animateMotion dur="1.4s" begin=".3s" repeatCount="indefinite" path="M210 216v30"/></circle>
+    </g>
+   </svg>
+  </div>
+  <div class="vsx"><span>VS</span></div>
+  <div class="vcard s">
+   <h3>Chatbot</h3>
+   <svg viewBox="0 0 240 300" role="img" aria-label="Diagram: a chatbot goes from prompt to model to reply, then stops">
+    <g font-family="Lexend, system-ui, sans-serif" font-size="12" fill="#fff" text-anchor="middle">
+     <rect x="88" y="20" width="64" height="26" fill="#555"/><text x="120" y="38">Prompt</text>
+     <path class="dl" d="M120 48v54"/>
+     <circle cx="120" cy="134" r="28" fill="#000" stroke="#444"/><use href="#cb" x="107" y="119" width="26" height="30"/>
+     <path class="dl" d="M120 164v54"/>
+     <circle class="pulse" r="3" opacity=".7"><animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.6;1" calcMode="linear" path="M120 48v54M120 102v116"/></circle>
+     <rect x="88" y="222" width="64" height="26" fill="#555"/><text x="120" y="240">Reply</text>
+     <text x="120" y="282" fill="#777" font-size="11">generates responses</text>
+    </g>
+   </svg>
+  </div>
+ </div>
+ <div class="vs-note reveal"><span class="illu">Illustration of how Cazren works</span></div>
+ <div class="pair">
+  <div class="pc reveal gb"><h3>From intent to outcome</h3><div>
+   <b>Not just a chatbot:</b><p>Cazren is not just a chatbot that generates responses.</p>
+   <b>Cazren changes that:</b><p>It transforms instructions into structured actions, executes individual steps, and moves tasks toward completion.</p>
+  </div></div>
+  <div class="pc reveal d1 gb"><h3>Beyond a chatbot</h3><div>
+   <b>Capable of action:</b><p>It represents intelligence capable of taking action and completing workflows.</p>
+   <b>Built for change:</b><p>Cazren adjusts its approach, responds to changing requirements, and navigates tasks dynamically.</p>
+  </div></div>
+ </div>
+ <p class="note reveal">* Define the goal. Let Cazren move it forward.</p>
+</section>
+
+<div class="dots" aria-hidden="true" style="margin-top:90px"><i></i><i></i><i></i><i></i><svg viewBox="0 0 18 10"><path d="M1 1l8 7 8-7" stroke="#bbb" stroke-width="1.6" fill="none"/></svg></div>
+
+<section id="oneline" class="gwrap reveal" style="margin-top:36px" aria-label="Cazren in one line">
+ <div class="glow">
+  <div class="gtx"><p>Cazren turns understanding into meaningful action,</p><small>not just a chatbot that generates responses</small><p class="gstat" aria-live="off"><span class="illu">Illustration</span><b id="gstep">Goal</b><span id="gnote">received</span></p></div>
+  <div class="tiles" id="tiles" aria-hidden="true"></div>
+ </div>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section class="wrap act" style="padding-top:150px">
+ <h2 class="split">Agent in Action</h2>
+ <h3 class="reveal">Intelligence that evolves as it works</h3>
+ <p class="reveal lit">Cazren transforms instructions into structured actions, executes individual steps, and moves tasks toward completion. It adjusts its approach, responds to changing requirements, and navigates tasks dynamically.</p>
+ <p class="reveal">From intent to outcome.</p>
+ <div class="win reveal gb">
+  <div class="bar"><svg aria-hidden="true"><use href="#mark"/></svg>Action<span class="illu">Illustration</span><em aria-hidden="true"></em></div>
+  <div class="body">
+   <p class="hint">Swipe to follow the workflow ›</p>
+   <svg class="flow" viewBox="0 0 900 400" role="img" aria-label="Workflow: goals and context feed Cazren, which uses tools, runs tasks, refines, and delivers outcomes">
+    <!-- tools -->
+    <rect class="bx" x="220" y="10" width="220" height="108"/>
+    <path class="bk" d="M220 18v-8h8M432 10h8v8M440 110v8h-8M228 118h-8v-8"/>
+    <text class="t" x="330" y="30" text-anchor="middle">Connected Capabilities</text>
+    <g text-anchor="middle">
+     <rect class="tb" x="232" y="42" width="62" height="24"/><text class="s" x="263" y="57">Tools</text>
+     <rect class="tb" x="299" y="42" width="62" height="24"/><text class="s" x="330" y="57">Information</text>
+     <rect class="tb" x="366" y="42" width="62" height="24"/><text class="s" x="397" y="57">Systems</text>
+     <rect class="tb" x="232" y="76" width="62" height="24"/><text class="s" x="263" y="91">Workflows</text>
+     <rect class="tb" x="299" y="76" width="62" height="24"/><text class="s" x="330" y="91">Tasks</text>
+     <rect class="tb" x="366" y="76" width="62" height="24"/><text class="s" x="397" y="91">…</text>
+    </g>
+    <!-- goal -->
+    <rect class="bx" x="10" y="160" width="220" height="190"/>
+    <path class="bk" d="M10 168v-8h8M222 160h8v8M230 342v8h-8M18 350h-8v-8"/>
+    <text class="t" x="120" y="182" text-anchor="middle">Your Objective</text>
+    <g text-anchor="middle">
+     <rect class="tb" x="22" y="194" width="62" height="24"/><text class="s" x="53" y="209">Goals</text>
+     <rect class="tb" x="89" y="194" width="62" height="24"/><text class="s" x="120" y="209">Instructions</text>
+     <rect class="tb" x="156" y="194" width="62" height="24"/><text class="s" x="187" y="209">Ideas</text>
+     <rect class="tb" x="22" y="224" width="62" height="24"/><text class="s" x="53" y="239">Objectives</text>
+     <rect class="tb" x="89" y="224" width="62" height="24"/><text class="s" x="120" y="239">Tasks</text>
+     <rect class="tb" x="156" y="224" width="62" height="24"/><text class="s" x="187" y="239">…</text>
+     <text class="s" x="120" y="268" font-weight="600">With</text>
+     <rect class="tb" x="22" y="280" width="62" height="24"/><text class="s" x="53" y="295">Situations</text>
+     <rect class="tb" x="89" y="280" width="62" height="24"/><text class="s" x="120" y="295">Requirements</text>
+     <rect class="tb" x="156" y="280" width="62" height="24"/><text class="s" x="187" y="295">Changes</text>
+     <rect class="tb" x="22" y="310" width="62" height="24"/><text class="s" x="53" y="325">Steps</text>
+     <rect class="tb" x="89" y="310" width="62" height="24"/><text class="s" x="120" y="325">Workflows</text>
+     <rect class="tb" x="156" y="310" width="62" height="24"/><text class="s" x="187" y="325">…</text>
+    </g>
+    <!-- core -->
+    <path class="ln" d="M230 255h96M330 118v108M384 255h50"/>
+    <path class="dl" d="M230 255h96M384 255h50M330 118v108"/>
+    <rect x="326" y="226" width="58" height="58" rx="10" fill="#000" stroke="#999"/>
+    <rect x="320" y="220" width="70" height="70" rx="14" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="6"/>
+    <use href="#mark" x="334" y="238" width="42" height="36"/>
+    <text class="lb" x="355" y="306" text-anchor="middle">Cazren</text>
+    <text class="lb" x="355" y="320" text-anchor="middle">Intelligence</text>
+    <!-- task swarm -->
+    <path class="ln" d="M434 255V64h20M434 255h20"/>
+    <rect class="bx" x="456" y="10" width="220" height="110"/>
+    <path class="bk" d="M456 18v-8h8M668 10h8v8M676 112v8h-8M464 120h-8v-8"/>
+    <text class="t" x="566" y="30" text-anchor="middle">Reasoning</text>
+    <g fill="none" stroke="#fff" stroke-width=".9">
+     <rect x="530" y="44" width="16" height="12" rx="2"/><rect x="586" y="44" width="16" height="12" rx="2"/>
+     <path d="M546 50h40M538 56l-28 30M538 56l0 30M538 56l28 30M594 56l0 30M594 56l28 30"/>
+     <rect x="502" y="88" width="14" height="11" rx="2"/><rect x="531" y="88" width="14" height="11" rx="2"/><rect x="559" y="88" width="14" height="11" rx="2"/><rect x="587" y="88" width="14" height="11" rx="2"/><rect x="615" y="88" width="14" height="11" rx="2"/>
+    </g>
+    <path class="ln" d="M566 120v42"/>
+    <rect class="bx" x="456" y="164" width="220" height="150"/>
+    <path class="bk" d="M456 172v-8h8M668 164h8v8M676 306v8h-8M464 314h-8v-8"/>
+    <text class="t" x="566" y="184" text-anchor="middle">Execute &amp; Evolve</text>
+    <g fill="none" stroke="#fff" stroke-width=".9">
+     <rect x="558" y="200" width="16" height="13" rx="2"/><rect x="500" y="242" width="16" height="13" rx="2"/><rect x="616" y="242" width="16" height="13" rx="2"/><rect x="558" y="284" width="16" height="13" rx="2"/>
+     <path d="M560 214l-48 26M572 214l48 26M512 256l48 26M620 256l-48 26M518 248h96M566 214v68"/>
+    </g>
+    <path class="ln" d="M676 240h30M706 200v80M706 200h20M706 280h20"/>
+    <rect x="726" y="186" width="110" height="28" fill="none" stroke="#bbb"/><text class="s" x="781" y="204" text-anchor="middle" font-size="9">Responds to change</text>
+    <rect x="726" y="266" width="110" height="28" fill="none" stroke="#bbb"/><text class="s" x="781" y="284" text-anchor="middle" font-size="9">Adjusts its approach</text>
+    <!-- bottom -->
+    <path class="ln" d="M566 314v56M330 290v80M352 370h174M610 370h20"/>
+    <path d="M520 366l6 4-6 4M346 366l-6 4 6 4" stroke="#ddd" fill="none"/>
+    <rect x="312" y="350" width="36" height="20" rx="3" fill="none" stroke="#fff"/><text class="lb" x="330" y="390" text-anchor="middle">Information</text>
+    <text class="lb" x="440" y="364" text-anchor="middle">Toward completion</text>
+    <rect x="550" y="356" width="32" height="24" rx="3" fill="none" stroke="#fff"/><path d="M558 368l5 5 10-10" stroke="#fff" fill="none" stroke-width="1.4"/>
+    <text class="lb" x="690" y="374">Completed Outcome</text>
+    <g aria-hidden="true">
+     <circle class="pulse" r="3.2"><animateMotion dur="2s" repeatCount="indefinite" path="M230 255h96"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="2s" begin=".5s" repeatCount="indefinite" path="M330 118v108"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="1.4s" begin=".9s" repeatCount="indefinite" path="M384 255h50V64h20"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="1.2s" begin="1.2s" repeatCount="indefinite" path="M566 120v42"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="1.6s" begin=".2s" repeatCount="indefinite" path="M676 240h30v-40h20"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="1.6s" begin="1s" repeatCount="indefinite" path="M676 240h30v40h20"/></circle>
+     <circle class="pulse" r="3.2"><animateMotion dur="1.4s" begin=".6s" repeatCount="indefinite" path="M566 314v56"/></circle>
+    </g>
+   </svg>
+  </div>
+ </div>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section id="try" class="wrap">
+ <div class="stitle reveal"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Try Cazren</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <p class="lead reveal" style="margin-bottom:40px">Define the goal. Let Cazren move it forward.</p>
+ <div class="tryw reveal gb" id="tryw">
+  <div class="tryh"><svg aria-hidden="true"><use href="#mark"/></svg><b>Cazren</b><span class="st" id="aist"><i></i><span id="aistt">Connecting…</span></span><button type="button" class="keyb" id="keyb" aria-expanded="false" aria-controls="keyp">API key</button></div>
+  <form class="keyp" id="keyp" autocomplete="off">
+   <div class="kr">
+    <label>Claude API key<input id="kk" type="password" placeholder="sk-ant-…" spellcheck="false" autocomplete="off"></label>
+    <label>Model<input id="km" type="text" value="claude-haiku-5-5" spellcheck="false" autocomplete="off"></label>
+   </div>
+   <div class="ka"><button type="submit" class="pri2">Save &amp; connect</button><button type="button" id="kx">Remove key</button><span id="kmsg" role="status"></span></div>
+   <p class="kw">The key is saved only in this browser and sent only to the Claude API (api.anthropic.com). It is never stored in the website file. <b>Use your own key only on your own device, and set a spending limit in your API account.</b> Get a key at platform.claude.com.</p>
+  </form>
+  <div class="phase" id="phase" aria-hidden="true"><span>Understand</span><span>Reason</span><span>Execute</span><span>Complete</span></div>
+  <div class="log" id="log" role="log" aria-live="polite">
+   <div class="empty" id="empty"><div class="orb" aria-hidden="true"><i></i><i><b></b></i><i></i><svg class="core2" viewBox="0 0 60 52"><use href="#mark3f"/></svg></div><p>Describe a goal or task. Cazren will understand it, reason through it, and lay out how to execute and complete it.</p></div>
+  </div>
+  <div class="chips2" id="chips2">
+   <button type="button">Plan the launch of a new product</button>
+   <button type="button">Break down writing a research report</button>
+   <button type="button">Organize a team workflow for next week</button>
+  </div>
+  <form class="tryf" id="tryf">
+   <label for="tryq" class="sr" style="position:absolute;left:-9999px">Your goal</label>
+   <textarea id="tryq" rows="1" maxlength="1500" placeholder="Give Cazren a goal…"></textarea>
+   <button class="send" id="trys" type="submit" aria-label="Send">↑</button>
+  </form>
+ </div>
+ <p class="tryn">Connected to live AI, Cazren writes each answer fresh. Otherwise it answers instantly from its built-in planning templates. Cazren plans and explains the work here; it does not take actions in your accounts or systems. <button type="button" id="tryclr">Clear conversation</button></p>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section id="execution" class="wrap">
+ <div class="stitle reveal"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Execution</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <div class="tabs reveal">
+  <div class="tl" role="tablist" aria-label="How Cazren works">
+   <button role="tab" id="t0" aria-controls="p0" aria-selected="true">Intelligence</button><button role="tab" id="t1" aria-controls="p1" aria-selected="false" tabindex="-1">Execution</button><button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">Evolution</button>
+  </div>
+  <div>
+   <div class="panel on" role="tabpanel" id="p0" aria-labelledby="t0">
+    <h3>Built to understand.</h3><h4>Designed to execute.</h4>
+    <p>Cazren understands objectives, processes complex instructions, reasons through steps, and determines how to move tasks forward. It turns understanding into meaningful action.</p>
+    <div class="cards"><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#pair"/></svg><h5>Understands Objectives</h5><p>Cazren understands objectives.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#mark"/></svg><h5>Reasons Through Steps</h5><p>It processes complex instructions and reasons through steps.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#cb" x="8" y="0" width="22" height="26"/></svg><h5>Turns Understanding into Action</h5><p>It turns understanding into meaningful action.</p></div></div>
+   </div>
+   <div class="panel" role="tabpanel" id="p1" aria-labelledby="t1" hidden>
+    <h3>From intent to outcome.</h3><h4>Execution</h4>
+    <p>Cazren transforms instructions into structured actions, executes individual steps, and moves tasks toward completion.</p>
+    <div class="cards"><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#pair"/></svg><h5>Structured Actions</h5><p>Cazren transforms instructions into structured actions.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#mark"/></svg><h5>Step Execution</h5><p>It executes individual steps.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#cb" x="8" y="0" width="22" height="26"/></svg><h5>Toward Completion</h5><p>It moves tasks toward completion.</p></div></div>
+   </div>
+   <div class="panel" role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+    <h3>Intelligence that evolves as it works.</h3><h4>Evolution</h4>
+    <p>Cazren adjusts its approach, responds to changing requirements, and navigates tasks dynamically.</p>
+    <div class="cards"><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#pair"/></svg><h5>Adjusts Its Approach</h5><p>Cazren adjusts its approach.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#mark"/></svg><h5>Responds to Change</h5><p>It responds to changing requirements.</p></div><div class="cd"><svg viewBox="0 0 38 34" aria-hidden="true"><use href="#cb" x="8" y="0" width="22" height="26"/></svg><h5>Navigates Dynamically</h5><p>It navigates tasks dynamically.</p></div></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="principles" class="wrap">
+ <div class="stitle reveal"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Principles</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <div class="deck-wrap">
+  <div class="deck-copy reveal">
+   <h3>Intelligence capable of taking action and completing workflows.</h3>
+   <p>Swipe the cards, or use the arrows, to move through them.</p>
+   <div class="deck-ctl"><button id="dkp" aria-label="Previous principle">←</button><button id="dkn" aria-label="Next principle">→</button><span class="deck-dots" id="dkd" aria-hidden="true"></span></div>
+  </div>
+  <div class="deck" id="deck" tabindex="0" aria-label="Principles, use left and right arrow keys"><article class="dk" aria-roledescription="card" aria-label="Intelligence"><div class="big-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M5 19l2.8-2.8M16.2 7.8 19 5"/></svg></div><h4>Intelligence</h4><p class="ln">Built to understand. Designed to execute.</p><p>Cazren understands objectives, processes complex instructions, reasons through steps, and determines how to move tasks forward.</p></article><article class="dk" aria-roledescription="card" aria-label="Execution"><div class="big-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12"/><path d="M13 6l6 6-6 6"/><path d="M5 6v12"/></svg></div><h4>Execution</h4><p class="ln">From intent to outcome.</p><p>Cazren transforms instructions into structured actions, executes individual steps, and moves tasks toward completion.</p></article><article class="dk" aria-roledescription="card" aria-label="Evolution"><div class="big-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4l3 2"/></svg></div><h4>Evolution</h4><p class="ln">Intelligence that evolves as it works.</p><p>Cazren adjusts its approach, responds to changing requirements, and navigates tasks dynamically.</p></article><article class="dk" aria-roledescription="card" aria-label="Connected Capabilities"><div class="big-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="4.5" cy="6" r="2"/><circle cx="19.5" cy="6" r="2"/><circle cx="4.5" cy="18" r="2"/><circle cx="19.5" cy="18" r="2"/><path d="M6.3 7.2 10 10.6M17.7 7.2 14 10.6M6.3 16.8 10 13.4M17.7 16.8 14 13.4"/></svg></div><h4>Connected Capabilities</h4><p class="ln">Everything connected. One intelligence.</p><p>Cazren brings tools, information, systems, and workflows together to help complete complex objectives.</p></article></div>
+ </div>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section id="workflow">
+ <div class="stitle reveal"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Workflow</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <div class="wrap">
+  <div class="rail" id="rail" aria-hidden="true"><i style="left:0"></i><i style="left:23%"></i><i style="left:50%"></i><i style="left:75%"></i><i style="left:100%"></i></div>
+  <div class="road">
+   <div class="reveal"><h3>Understand:</h3><p>Understand the goal</p><p>Process complex instructions</p></div>
+   <div class="reveal d1"><h3>Reason:</h3><p>Reason through instructions</p><p>Determine how to move the task forward</p></div>
+   <div class="reveal d2"><h3>Execute &amp; Evolve:</h3><p>Interact with tools and execute tasks</p><p>Adjust as situations change</p></div>
+   <div class="reveal d3"><h3>Complete:</h3><p>Turn ideas into completed outcomes</p></div>
+  </div>
+ </div>
+</section>
+
+<div class="kin" aria-label="Understand, reason, execute, evolve, complete">
+ <div class="row a" aria-hidden="true"><span>Understand</span><em>◆</em><span>Reason</span><em>◆</em><span class="f">Execute</span><em>◆</em><span>Evolve</span><em>◆</em><span>Complete</span><em>◆</em><span aria-hidden="true">Understand</span><em>◆</em><span aria-hidden="true">Reason</span><em>◆</em><span aria-hidden="true" class="f">Execute</span><em>◆</em><span aria-hidden="true">Evolve</span><em>◆</em><span aria-hidden="true">Complete</span><em>◆</em><span>Understand</span><em>◆</em><span>Reason</span><em>◆</em><span class="f">Execute</span><em>◆</em><span>Evolve</span><em>◆</em><span>Complete</span><em>◆</em><span aria-hidden="true">Understand</span><em>◆</em><span aria-hidden="true">Reason</span><em>◆</em><span aria-hidden="true" class="f">Execute</span><em>◆</em><span aria-hidden="true">Evolve</span><em>◆</em><span aria-hidden="true">Complete</span><em>◆</em></div>
+ <div class="row b" aria-hidden="true"><span>Tools</span><em>◆</em><span>Information</span><em>◆</em><span>Systems</span><em>◆</em><span>Workflows</span><em>◆</em><span class="f">Outcomes</span><em>◆</em><span aria-hidden="true">Tools</span><em>◆</em><span aria-hidden="true">Information</span><em>◆</em><span aria-hidden="true">Systems</span><em>◆</em><span aria-hidden="true">Workflows</span><em>◆</em><span aria-hidden="true" class="f">Outcomes</span><em>◆</em><span>Tools</span><em>◆</em><span>Information</span><em>◆</em><span>Systems</span><em>◆</em><span>Workflows</span><em>◆</em><span class="f">Outcomes</span><em>◆</em><span aria-hidden="true">Tools</span><em>◆</em><span aria-hidden="true">Information</span><em>◆</em><span aria-hidden="true">Systems</span><em>◆</em><span aria-hidden="true">Workflows</span><em>◆</em><span aria-hidden="true" class="f">Outcomes</span><em>◆</em></div>
+</div>
+
+<section id="capabilities">
+ <div class="stitle reveal" style="padding-bottom:28px"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Capabilities</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <p class="lead reveal lit" style="margin-bottom:56px">Everything connected. One intelligence. Cazren brings tools, information, systems, and workflows together to help complete complex objectives.</p>
+ <div class="orbit reveal" role="img" aria-label="Cazren at the center of tools, information, systems and workflows">
+  <div class="r"></div><div class="r r2"></div><div class="r r3"></div><div class="sweep"></div>
+  <div class="rot2"><i style="left:50%;top:0"></i><i style="left:0;top:50%"></i><i style="left:100%;top:50%"></i></div>
+  <div class="core"><svg viewBox="0 0 60 52" aria-hidden="true"><use href="#mark"/></svg></div>
+  <div class="rot"><div class="node" style="left:50%;top:0%"><div><span class="o"><svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8a4 4 0 0 0-2-2z"/></svg></span><span>Tools</span></div></div><div class="node" style="left:100%;top:50%"><div><span class="o"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/></svg></span><span>Information</span></div></div><div class="node" style="left:50%;top:100%"><div><span class="o"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg></span><span>Systems</span></div></div><div class="node" style="left:0%;top:50%"><div><span class="o"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="5" height="6" rx="1"/><rect x="16" y="4" width="5" height="6" rx="1"/><rect x="16" y="14" width="5" height="6" rx="1"/><path d="M8 12h4M12 12V7h4M12 12v5h4"/></svg></span><span>Workflows</span></div></div></div>
+ </div>
+ <div class="mq"><div class="track" id="track"></div></div>
+</section>
+
+<div class="divl" aria-hidden="true"></div>
+<section id="research" style="padding-top:110px">
+ <div class="stitle reveal" style="padding-top:0"><svg aria-hidden="true"><use href="#pair"/></svg><h2 class="scr">Research</h2><svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#pair"/></svg></div>
+ <p class="lead reveal lit">Cazren is not just a chatbot that generates responses. It represents intelligence capable of taking action and completing workflows.</p>
+ <div class="rs" id="rs">
+  <a class="rc" href="#litepaper" data-lp><div class="tx"><h3>Cazren Litepaper</h3><p>An intelligence that gets things done.</p><span class="more">Read <i>›</i></span></div><div class="art" aria-hidden="true"><svg id="art4" viewBox="0 0 248 280" preserveAspectRatio="xMidYMid meet"></svg></div></a>
+  <a class="rc" href="https://arxiv.org/abs/2505.02279" target="_blank" rel="noopener noreferrer"><div class="tx"><h3>A survey of agent interoperability protocols</h3><p>Model Context Protocol (MCP), Agent Communication Protocol (ACP), Agent-to-Agent Protocol (A2A), and Agent Network Protocol (ANP).</p><span class="more">More <i>›</i></span></div><div class="art" aria-hidden="true"><svg id="art0" viewBox="0 0 248 280" preserveAspectRatio="xMidYMid meet"></svg></div></a>
+  <a class="rc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener noreferrer"><div class="tx"><h3>ReAct</h3><p>Synergizing reasoning and acting in language models: interleaving thought with tool use.</p><span class="more">More <i>›</i></span></div><div class="art" aria-hidden="true"><svg id="art1" viewBox="0 0 248 280" preserveAspectRatio="xMidYMid meet"></svg></div></a>
+  <a class="rc" href="https://arxiv.org/abs/2508.10146" target="_blank" rel="noopener noreferrer"><div class="tx"><h3>Agentic AI Frameworks</h3><p>Architectures, Protocols, and Design Challenges</p><span class="more">More <i>›</i></span></div><div class="art" aria-hidden="true"><svg id="art2" viewBox="0 0 248 280" preserveAspectRatio="xMidYMid meet"></svg></div></a>
+  <a class="rc" href="https://arxiv.org/abs/2508.00007" target="_blank" rel="noopener noreferrer"><div class="tx"><h3>Agent Network Protocol Technical White Paper</h3><p>An open protocol for agents to discover, identify and communicate with one another.</p><span class="more">More <i>›</i></span></div><div class="art" aria-hidden="true"><svg id="art3" viewBox="0 0 248 280" preserveAspectRatio="xMidYMid meet"></svg></div></a>
+ </div>
+ <div class="rsn"><button id="rp" aria-label="Previous paper">‹</button><button id="rn" aria-label="Next paper">›</button></div>
+</section>
+</main>
+
+<footer id="about">
+ <div class="fgrid">
+  <div class="reveal">
+   <h2 class="split">Give intelligence<br>a direction.</h2>
+   <svg class="uline" viewBox="0 0 300 22" aria-hidden="true"><path d="M3 15C60 6 140 4 200 8s70 6 95 2"/></svg>
+   <p class="ft">Define the goal. Let Cazren move it forward.</p>
+   <div class="fact">
+    <a class="btn pri" href="#litepaper" data-lp>Enter Cazren<span class="ar" aria-hidden="true">→</span></a>
+   </div>
+  </div>
+  <div class="fnav reveal d1">
+   <div><h3>Explore</h3><a href="#mechanism">Mechanism</a><a href="#agent">Agent</a><a href="#execution">Execution</a><a href="#workflow">Workflow</a></div>
+   <div><h3>More</h3><a href="#capabilities">Capabilities</a><a href="#research">Research</a><a href="#try">Try Cazren</a><a href="#litepaper" data-lp>Litepaper</a><a href="#home">Back to top</a><a class="xl" href="https://x.com/cazrentech" target="_blank" rel="noopener noreferrer" aria-label="Cazren on X (@cazrentech)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a></div>
+  </div>
+ </div>
+ <div class="legal"><p>Cazren — An intelligence that gets things done.</p></div>
+ <div class="wm" aria-hidden="true">CAZREN<span>CAZREN</span></div>
+</footer>
+<dialog id="litepaper" class="lp" aria-labelledby="lph">
+ <div class="lptop"><span class="logo"><svg aria-hidden="true"><use href="#mark"/></svg>Cazren</span><button type="button" class="lpclose" id="lpclose" aria-label="Close litepaper">Close <span aria-hidden="true">✕</span></button></div>
+ <div class="lpscroll" id="lpscroll">
+  <div class="lphero"><p class="lptag">Cazren Litepaper</p><h1 id="lph">An intelligence that gets things done.</h1><p class="lplead">Cazren turns your intentions into action. An AI agent built to think, execute, evolve, and move complex tasks forward.</p></div>
+  <div class="lpw">
+   <nav class="lpt" aria-label="Contents">
+  <a href="#lp-what">What Cazren is</a><a href="#lp-beyond">Beyond a chatbot</a><a href="#lp-principles">Core principles</a><a href="#lp-how">How Cazren works</a><a href="#lp-character">Character</a><a href="#lp-follow">Follow Cazren</a>
+ </nav>
+   <article>
+  <section id="lp-what">
+   <h2>What Cazren is</h2>
+   <p>Cazren is an intelligent AI agent designed to <strong>understand goals, reason through instructions, interact with tools, execute tasks, evolve as situations change, and turn ideas into completed outcomes.</strong></p>
+   <p>You define the goal. Cazren moves it forward.</p>
+  </section>
+
+  <section id="lp-beyond">
+   <h2>Beyond a chatbot</h2>
+   <p>Cazren is not just a chatbot that generates responses.</p>
+   <p>It represents intelligence capable of taking action and completing workflows.</p>
+   <div class="lpq">Give intelligence a direction.</div>
+  </section>
+
+  <section id="lp-principles">
+   <h2>Core principles</h2>
+   
+   <div class="lpg">
+    <div class="lpc"><h3>Intelligence</h3><p class="lps">Built to understand. Designed to execute.</p><p>Cazren understands objectives, processes complex instructions, reasons through steps, and determines how to move tasks forward. It turns understanding into meaningful action.</p></div>
+    <div class="lpc"><h3>Execution</h3><p class="lps">From intent to outcome.</p><p>Cazren transforms instructions into structured actions, executes individual steps, and moves tasks toward completion.</p></div>
+    <div class="lpc"><h3>Evolution</h3><p class="lps">Intelligence that evolves as it works.</p><p>Cazren adjusts its approach, responds to changing requirements, and navigates tasks dynamically.</p></div>
+    <div class="lpc"><h3>Connected Capabilities</h3><p class="lps">Everything connected. One intelligence.</p><p>Cazren brings tools, information, systems, and workflows together to help complete complex objectives.</p></div>
+   </div>
+  </section>
+
+  <section id="lp-how">
+   <h2>How Cazren works</h2>
+   <p>From intent to outcome.</p>
+   <div class="lpf">
+    <svg viewBox="0 0 760 150" role="img" aria-label="Diagram: Goal, then Understand, Reason, Execute and Evolve, then Outcome">
+     <g font-family="Lexend, system-ui, sans-serif" text-anchor="middle" fill="#fff" font-size="14">
+      <rect x="6" y="52" width="90" height="44" rx="8" fill="#1a1a1a" stroke="#444"/><text x="51" y="79">Goal</text>
+      <path class="dl" d="M98 74h44"/>
+      <rect x="144" y="52" width="120" height="44" rx="8" fill="#2a2a2a" stroke="#555"/><text x="204" y="79">Understand</text>
+      <path class="dl" d="M266 74h44"/>
+      <rect x="312" y="52" width="110" height="44" rx="8" fill="#2a2a2a" stroke="#555"/><text x="367" y="79">Reason</text>
+      <path class="dl" d="M424 74h44"/>
+      <rect x="470" y="52" width="150" height="44" rx="8" fill="#2a2a2a" stroke="#555"/><text x="545" y="79">Execute &amp; Evolve</text>
+      <path d="M520 50c0-36 50-36 50 0" fill="none" stroke="#b9d4ff" stroke-width="1.4"/><path d="M566 44l4 7 5-6" fill="none" stroke="#b9d4ff" stroke-width="1.4"/>
+      <text x="545" y="20" fill="#9a9a9a" font-size="11">adjusts as it works</text>
+      <path class="dl" d="M622 74h40"/>
+      <rect x="664" y="52" width="90" height="44" rx="8" fill="#e8e8e8"/><text x="709" y="79" fill="#000">Outcome</text>
+     </g>
+    </svg>
+   </div>
+   <ul class="lpst">
+    <li><div><b>Understand</b><span>Cazren understands the goal and processes complex instructions.</span></div></li>
+    <li><div><b>Reason</b><span>It reasons through each step and determines how to move the task forward.</span></div></li>
+    <li><div><b>Execute &amp; Evolve</b><span>It interacts with tools, executes tasks, and adjusts as situations change.</span></div></li>
+    <li><div><b>Complete</b><span>It turns ideas into completed outcomes.</span></div></li>
+   </ul>
+  </section>
+
+  <section id="lp-character">
+   <h2>Character</h2>
+   <p>Brand characteristics. Tap one to see it on the site.</p>
+   <div class="lpch"><a href="#mechanism" data-go>Intelligent<i aria-hidden="true">→</i></a><a href="#agent" data-go>Autonomous<i aria-hidden="true">→</i></a><a href="#execution" data-go data-tab="2">Evolving<i aria-hidden="true">→</i></a><a href="#execution" data-go data-tab="1">Precise<i aria-hidden="true">→</i></a><a href="#oneline" data-go>Minimal<i aria-hidden="true">→</i></a><a href="#research" data-go>Futuristic<i aria-hidden="true">→</i></a><a href="#capabilities" data-go>Capable<i aria-hidden="true">→</i></a><a href="#workflow" data-go>Reliable<i aria-hidden="true">→</i></a></div>
+  </section>
+
+  <section id="lp-follow">
+   <h2>Follow Cazren</h2>
+   <p>Official X account.</p>
+   <a class="lpx" href="https://x.com/cazrentech" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>@cazrentech</a>
+  </section>
+ </article>
+  </div>
+ </div>
+</dialog>
+
+<script>
+{
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* nav */
+const nav = document.getElementById('nav'), burger = document.getElementById('burger'), links = document.getElementById('links');
+const onScroll = () => nav.classList.toggle('solid', scrollY > 40);
+addEventListener('scroll', onScroll, {passive:true}); onScroll();
+burger.addEventListener('click', () => { const o = nav.classList.toggle('open'); burger.setAttribute('aria-expanded', o); burger.setAttribute('aria-label', o ? 'Close menu' : 'Open menu'); });
+links.addEventListener('click', e => { if (e.target.closest('a')) { nav.classList.remove('open'); burger.setAttribute('aria-expanded', false); } });
+const navLinks = [...links.querySelectorAll('a')];
+const spy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) navLinks.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }), {rootMargin:'-45% 0px -50% 0px'});
+navLinks.forEach(a => { const s = document.querySelector(a.getAttribute('href')); if (s) spy.observe(s); });
+['cine', 'principles', 'oneline'].forEach(id => { const el = document.getElementById(id); if (el) spy.observe(el); });
+
+/* warp hero */
+const cv = document.getElementById('warp'), cx = cv.getContext('2d');
+let W = 0, H = 0, stars = [], px = 0, py = 0, tx = 0, ty = 0;
+cv.parentElement.addEventListener("pointermove", e => { const r = cv.getBoundingClientRect(); tx = (e.clientX - r.left) / r.width - .5; ty = (e.clientY - r.top) / r.height - .5; });
+cv.parentElement.addEventListener("pointerleave", () => { tx = ty = 0; });
+const lowPower = innerWidth < 600 || (navigator.hardwareConcurrency || 8) <= 4;
+const N = lowPower ? 110 : 320;
+const mk = (z) => { const a = Math.random() * Math.PI * 2, r = 0.15 + Math.random() * 1.6; return {x: Math.cos(a) * r, y: Math.sin(a) * r * 0.75, z: z ?? Math.random() * 4 + 0.2, pz: 0, w: Math.random() < .08 ? 3 : 1 + Math.random() * 1.2}; };
+const size = () => { const d = Math.min(devicePixelRatio || 1, lowPower ? 1.5 : 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); };
+const heroRO = new ResizeObserver(size); heroRO.observe(cv);
+for (let i = 0; i < N; i++) { const s = mk(); s.pz = s.z; stars.push(s); }
+let run = true;
+const heroIO = new IntersectionObserver(es => { run = es[0].isIntersecting; if (run && !reduce) requestAnimationFrame(frame); });
+heroIO.observe(cv);
+function draw(speed) {
+ cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(0, 0, W, H);
+ px += (tx - px) * 0.05; py += (ty - py) * 0.05;
+ const f = Math.max(W, H) * 0.42, ox = W / 2 + px * W * 0.08, oy = H / 2 + py * H * 0.08;
+ for (const s of stars) {
+  s.pz = s.z; s.z -= speed;
+  if (s.z < 0.05) { Object.assign(s, mk(4.2)); s.pz = s.z + speed; continue; }
+  const x1 = ox + s.x / s.pz * f, y1 = oy + s.y / s.pz * f, x2 = ox + s.x / s.z * f, y2 = oy + s.y / s.z * f;
+  const a = Math.min(1, (4.2 - s.z) / 2.2) * 0.9;
+  const g = cx.createLinearGradient(x1, y1, x2, y2); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, `rgba(235,235,235,${a})`);
+  cx.strokeStyle = g; cx.lineWidth = s.w * (1.6 - s.z / 4); cx.lineCap = 'round';
+  cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
+ }
+}
+function frame() { if (!run) return; draw(0.028); requestAnimationFrame(frame); }
+size();
+if (reduce) { for (let i = 0; i < 30; i++) draw(0.03); } else requestAnimationFrame(frame);
+
+/* slogan carousel */
+const ul = document.getElementById('slog'), items = [...ul.children]; let si = 0;
+const setS = () => { const h = items[0].offsetHeight; ul.style.transform = `translateY(${(1 - si) * h}px)`; items.forEach((li, i) => li.classList.toggle('on', i === si)); const pg = document.getElementById('prog'); pg.classList.remove('go'); void pg.offsetWidth; if (!reduce) pg.classList.add('go'); };
+setS(); addEventListener('resize', setS);
+if (!reduce) setInterval(() => { si = (si + 1) % items.length; setS(); }, 2400);
+
+/* reveal */
+const rv = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); rv.unobserve(e.target); } }), {threshold:.15});
+document.querySelectorAll('.reveal,#rail').forEach(el => rv.observe(el));
+
+/* tiles */
+const tiles = document.getElementById('tiles');
+const ic = {
+ goal: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/>',
+ und: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
+ ins: '<path d="M7 4h7l4 4v12H7z"/><path d="M14 4v4h4M10 12h5M10 16h5"/>',
+ rea: '<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="12" r="2.2"/><circle cx="6" cy="18" r="2.2"/><path d="M8 7l8 4M8 17l8-4"/>',
+ tool: '<path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8a4 4 0 0 0-2-2z"/>',
+ info: '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>',
+ sys: '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/>',
+ flow: '<rect x="3" y="9" width="5" height="6" rx="1"/><rect x="16" y="4" width="5" height="6" rx="1"/><rect x="16" y="14" width="5" height="6" rx="1"/><path d="M8 12h4M12 12V7h4M12 12v5h4"/>',
+ exe: '<path d="M8 5.5v13l10-6.5z"/>',
+ evo: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>',
+ out: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>'
+};
+// grid order (index 6 is the Cazren core); run order follows the task from goal to outcome
+const cells = [['Goal','goal','understand goals'],['Understand','und','understand objectives'],['Instructions','ins','process complex instructions'],['Reason','rea','reason through steps'],['Tools','tool','interact with tools'],['Information','info','bring information together'],null,['Systems','sys','bring systems together'],['Workflows','flow','complete workflows'],['Execute','exe','execute tasks'],['Evolve','evo','adjust the approach'],['Outcome','out','turn ideas into completed outcomes']];
+tiles.innerHTML = cells.map(c => c ? `<i><svg class="ti" viewBox="0 0 24 24" aria-hidden="true">${ic[c[1]]}</svg><span>${c[0]}</span></i>` : '<i class="c"><svg viewBox="0 0 60 52" aria-hidden="true"><use href="#mark"/></svg></i>').join('');
+const tl = [...tiles.children], order = cells.map((c, i) => c ? i : -1).filter(i => i >= 0);
+const gstep = document.getElementById('gstep'), gnote = document.getElementById('gnote');
+let gk = 0;
+const runTile = () => {
+ if (gk === 0) tl.forEach(t => t.classList.remove('lit', 'done'));
+ const idx = order[gk];
+ tl.forEach(t => t.classList.remove('lit'));
+ for (let q = 0; q < gk; q++) tl[order[q]].classList.add('done');
+ tl[idx].classList.add('lit');
+ gstep.textContent = cells[idx][0]; gnote.textContent = cells[idx][2];
+ gk = (gk + 1) % order.length;
+};
+if (reduce) { order.forEach(i => tl[i].classList.add('done')); gstep.textContent = 'Outcome'; gnote.textContent = 'task completed'; }
+else {
+ let gt = null;
+ const gio = new IntersectionObserver(es => { const v = es[0].isIntersecting; if (v && !gt) { runTile(); gt = setInterval(runTile, 1100); } else if (!v && gt) { clearInterval(gt); gt = null; } });
+ gio.observe(tiles);
+}
+
+/* tabs */
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const pick = (t) => { tabs.forEach(b => { const on = b === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; const p = document.getElementById(b.getAttribute('aria-controls')); p.hidden = !on; p.classList.toggle('on', on); }); };
+tabs.forEach((t, i) => { t.addEventListener('click', () => pick(t)); t.addEventListener('keydown', e => { const d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const n = tabs[(i + d + tabs.length) % tabs.length]; pick(n); n.focus(); } }); });
+
+/* capabilities marquee */
+const caps = [
+ ['Tools', 'Interact with tools and execute tasks.', '<path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8a4 4 0 0 0-2-2z"/>'],
+ ['Information', 'Understand goals and reason through instructions.', '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>'],
+ ['Systems', 'Brings tools, information, systems, and workflows together.', '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/>'],
+ ['Workflows', 'Capable of taking action and completing workflows.', '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-4M8.3 13l7.4 4"/>']
+];
+const card = ([t, d, ic]) => `<div class="cap"><div class="o"><svg viewBox="0 0 24 24" fill="none" stroke="#bbb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></div><b>${t.replace('&', '&amp;')}</b><p>${d}</p></div>`;
+document.getElementById('track').innerHTML = caps.map(card).join('') + caps.map(card).join('').replaceAll('<div class="cap">', '<div class="cap" aria-hidden="true">');
+
+/* research scroller */
+const rs = document.getElementById('rs');
+const step = () => (rs.querySelector('.rc')?.offsetWidth || 300) + 24;
+document.getElementById('rp').addEventListener('click', () => rs.scrollBy({left: -step(), behavior: reduce ? 'auto' : 'smooth'}));
+document.getElementById('rn').addEventListener('click', () => rs.scrollBy({left: step(), behavior: reduce ? 'auto' : 'smooth'}));
+rs.addEventListener('keydown', e => { if (e.key === 'ArrowRight') rs.scrollBy({left: step()}); if (e.key === 'ArrowLeft') rs.scrollBy({left: -step()}); });
+
+/* research art: four monochrome illustrations drawn in SVG */
+const glow = (id, x, y, r, o) => `<defs><radialGradient id="${id}" cx="${x}" cy="${y}" r="${r}"><stop offset="0" stop-color="#fff" stop-opacity="${o}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`;
+const iso = (x, y) => [124 + (x - y) * 20, 120 + (x + y) * 11];
+const box = (x, y, h, w, d, c) => `<path d="M${x - w} ${y + d - h}l${w} ${d}v${h}l-${w} -${d}z" fill="${c[0]}"/><path d="M${x + w} ${y + d - h}l-${w} ${d}v${h}l${w} -${d}z" fill="${c[1]}"/><path d="M${x} ${y - h}l${w} ${d}l-${w} ${d}l-${w} -${d}z" fill="${c[2]}"/>`;
+const arts = [
+ () => { // agent city: towers around a glowing core
+  let o = glow('g0', .5, .55, .6, .45) + '<rect width="248" height="280" fill="#000"/><rect width="248" height="280" fill="url(#g0)"/>';
+  const bl = [];
+  for (let gx = 0; gx < 6; gx++) for (let gy = 0; gy < 6; gy++) { if (gx === 2 && gy === 2) continue; bl.push([gx, gy, 18 + ((gx * 7 + gy * 13) % 5) * 14 + (Math.abs(gx - 2.5) + Math.abs(gy - 2.5) < 3 ? 26 : 0)]); }
+  bl.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]));
+  for (const [gx, gy, h] of bl) { const [x, y] = iso(gx, gy); o += box(x, y, h, 15, 8.5, ['#2a2a2a', '#4a4a4a', '#7a7a7a']); for (let k = 10; k < h - 4; k += 7) o += `<path d="M${x + 3} ${y + 18 - h + k}l9 -5" stroke="#cfcfcf" stroke-dasharray="2 2" opacity=".55"/>`; }
+  const [x, y] = iso(2, 2);
+  return o + `<path d="M${x} ${y - 92}l18 30-18 12-18-12z" fill="#ddd"/><path d="M${x} ${y - 50}l18-20-18 48-18-48z" fill="#eee" opacity=".9"/><circle cx="${x}" cy="${y - 40}" r="44" fill="url(#g0)"/>`;
+ },
+ () => { // reason–act loop: thought, action, observation orbiting a core
+  let o = glow('g1', .5, .5, .5, .35) + '<rect width="248" height="280" fill="#000"/><rect width="248" height="280" fill="url(#g1)"/>';
+  o += '<ellipse cx="124" cy="140" rx="88" ry="88" fill="none" stroke="#3a3a3a"/><ellipse cx="124" cy="140" rx="88" ry="88" fill="none" stroke="#d0d0d0" stroke-width="1.4" stroke-dasharray="6 8" class="spin"/>';
+  o += '<ellipse cx="124" cy="140" rx="54" ry="54" fill="none" stroke="#262626"/>';
+  const pts = [[124, 52, 'Think'], [200, 184, 'Act'], [48, 184, 'Observe']];
+  for (const [x, y, t] of pts) o += `<circle cx="${x}" cy="${y}" r="22" fill="#0b0b0b" stroke="#8a8a8a"/><circle cx="${x}" cy="${y}" r="30" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10" fill="#fff" font-family="Lexend, system-ui, sans-serif">${t}</text>`;
+  o += '<path d="M146 60a88 88 0 0 1 60 100" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M201 153l5 8 6-8" fill="none" stroke="#fff" stroke-width="1.6"/>';
+  return o + '<g transform="translate(103 120)"><svg width="42" height="40" viewBox="0 0 60 52"><use href="#mark"/></svg></g>';
+ },
+ () => { // framework stack: layered slabs
+  let o = glow('g2', .5, .4, .55, .4) + '<rect width="248" height="280" fill="#000"/><rect width="248" height="280" fill="url(#g2)"/>';
+  const cols = [['#1e1e1e', '#353535', '#5a5a5a'], ['#262626', '#444', '#6d6d6d'], ['#2e2e2e', '#555', '#888'], ['#3a3a3a', '#6a6a6a', '#bdbdbd']];
+  [222, 180, 138, 96].forEach((y, i) => { o += box(124, y, 16, 70, 38, cols[i]); o += `<path d="M${124 - 70} ${y + 38 - 16}l70 38 70-38" fill="none" stroke="rgba(255,255,255,${.12 + i * .1})"/>`; });
+  for (let i = 0; i < 4; i++) o += `<rect x="${92 + i * 18}" y="${100 + (i % 2) * 6}" width="10" height="5" rx="1" fill="#fff" opacity=".7" transform="skewY(28) translate(0 -${40 + i * 9})"/>`;
+  return o + '<circle cx="124" cy="80" r="50" fill="url(#g2)"/>';
+ },
+ () => { // agent network mesh
+  let o = glow('g3', .5, .5, .5, .3) + '<rect width="248" height="280" fill="#000"/><rect width="248" height="280" fill="url(#g3)"/>';
+  const n = []; let seed = 7; const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2 + r() * .4, d = 40 + r() * 90; n.push([124 + Math.cos(a) * d, 140 + Math.sin(a) * d * .95]); }
+  for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) { const dx = n[i][0] - n[j][0], dy = n[i][1] - n[j][1], d = Math.hypot(dx, dy); if (d < 62) o += `<line x1="${n[i][0].toFixed(1)}" y1="${n[i][1].toFixed(1)}" x2="${n[j][0].toFixed(1)}" y2="${n[j][1].toFixed(1)}" stroke="#fff" stroke-opacity="${(.5 - d / 140).toFixed(2)}"/>`; }
+  for (const [x, y] of n) o += `<line x1="124" y1="140" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#fff" stroke-opacity=".08"/>`;
+  for (const [x, y] of n) o += `<rect x="${(x - 5).toFixed(1)}" y="${(y - 4).toFixed(1)}" width="10" height="8" rx="2" fill="#111" stroke="#cfcfcf"/>`;
+  return o + '<circle cx="124" cy="140" r="26" fill="#000" stroke="#aaa"/><g transform="translate(106 123)"><svg width="36" height="34" viewBox="0 0 60 52"><use href="#mark"/></svg></g>';
+ }
+];
+arts.push(() => {
+  let o = glow('g4', .5, .45, .55, .4) + '<rect width="248" height="280" fill="#000"/><rect width="248" height="280" fill="url(#g4)"/>';
+  [[62,62,'#1a1a1a'],[54,52,'#2a2a2a'],[46,42,'#e9e9e9']].forEach(([x,y,c],k)=>{ o += `<rect x="${x}" y="${y}" width="140" height="176" rx="8" fill="${c}" stroke="${k<2?'#3a3a3a':'#fff'}"/>`; });
+  o += '<g transform="translate(66 62)"><svg width="40" height="34" viewBox="0 0 60 52"><path d="M44 7H17.5L6 26l11.5 19H44" fill="none" stroke="#111" stroke-width="7.5"/><path d="M33 17.5 41.5 26 33 34.5 24.5 26Z" fill="#111"/></svg></g>';
+  [110,124,138,152,166,180,194].forEach((y,k)=>{ o += `<rect x="66" y="${y}" width="${k%3===2?70:112}" height="5" rx="2.5" fill="#9a9a9a"/>`; });
+  return o;
+ });
+arts.forEach((f, i) => { const el = document.getElementById('art' + i); if (el) el.innerHTML = f(); });
+
+
+
+/* litepaper panel */
+const lpd = document.getElementById('litepaper'), lps = document.getElementById('lpscroll');
+const openLp = () => { if (!lpd.open) { lpd.showModal ? lpd.showModal() : lpd.setAttribute('open', ''); lps.scrollTop = 0; document.body.style.overflow = 'hidden'; } };
+const closeLp = () => { if (lpd.open) { lpd.close ? lpd.close() : lpd.removeAttribute('open'); } };
+lpd.addEventListener('close', () => { document.body.style.overflow = ''; if (location.hash === '#litepaper') history.replaceState(null, '', location.pathname + location.search); });
+document.querySelectorAll('[data-lp]').forEach(a => a.addEventListener('click', e => {
+ e.preventDefault(); openLp();
+ if (!reduce && lpd.animate) { const x = e.clientX || innerWidth / 2, y = e.clientY || innerHeight / 2, rr = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)); lpd.animate([{clipPath: `circle(0px at ${x}px ${y}px)`}, {clipPath: `circle(${rr}px at ${x}px ${y}px)`}], {duration: 750, easing: 'cubic-bezier(.7,0,.2,1)'}); }
+}));
+document.getElementById('lpclose').addEventListener('click', closeLp);
+lpd.querySelectorAll('.lpt a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const t = lpd.querySelector(a.getAttribute('href')); if (t) lps.scrollTo({top: t.offsetTop - 20, behavior: reduce ? 'auto' : 'smooth'}); }));
+lpd.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', e => {
+ e.preventDefault();
+ const t = document.querySelector(a.getAttribute('href')), tab = a.dataset.tab;
+ closeLp();
+ if (tab !== undefined && tabs[+tab]) pick(tabs[+tab]);
+ if (t) setTimeout(() => t.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 60);
+}));
+if (location.hash === '#litepaper') openLp();
+addEventListener('hashchange', () => { lpd.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', e => {
+ e.preventDefault();
+ const t = document.querySelector(a.getAttribute('href')), tab = a.dataset.tab;
+ closeLp();
+ if (tab !== undefined && tabs[+tab]) pick(tabs[+tab]);
+ if (t) setTimeout(() => t.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 60);
+}));
+if (location.hash === '#litepaper') openLp(); });
+
+/* ===== FX layer ===== */
+const fine = matchMedia('(pointer: fine)').matches;
+const intro = document.getElementById('intro');
+if (intro) setTimeout(() => intro.remove(), reduce ? 0 : 2400);
+
+/* word-by-word headings */
+const splitIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); splitIO.unobserve(e.target); } }), {threshold: .4});
+document.querySelectorAll('.split').forEach(h => {
+ let n = 0;
+ [...h.childNodes].forEach(node => {
+  if (node.nodeType !== 3) return;
+  const frag = document.createDocumentFragment();
+  node.textContent.split(/(\s+)/).forEach(part => {
+   if (!part) return;
+   if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(' ')); return; }
+   const w = document.createElement('span'); w.className = 'w';
+   const i = document.createElement('span'); i.textContent = part; i.style.transitionDelay = (n++ * 0.07) + 's';
+   w.appendChild(i); frag.appendChild(w);
+  });
+  node.replaceWith(frag);
+ });
+ splitIO.observe(h);
+});
+
+/* scroll progress + back to top */
+const sprog = document.getElementById('sprog');
+let ticking = false;
+const onProg = () => {
+ const max = document.documentElement.scrollHeight - innerHeight, k = max > 0 ? Math.min(1, scrollY / max) : 0;
+ sprog.style.transform = `scaleX(${k})`; ticking = false;
+};
+addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onProg); } }, {passive: true}); onProg();
+
+
+/* spotlight, tilt and magnetic buttons (mouse only) */
+const spotEls = document.querySelectorAll('.cd,.pc,.rc,.cap,.vcard,.feat article,.glow');
+spotEls.forEach(el => el.classList.add('spot'));
+if (fine && !reduce) {
+ document.addEventListener('pointermove', e => {
+  const el = e.target.closest && e.target.closest('.spot'); if (!el) return;
+  const r = el.getBoundingClientRect(); el.style.setProperty('--mx', (e.clientX - r.left) + 'px'); el.style.setProperty('--my', (e.clientY - r.top) + 'px');
+ }, {passive: true});
+ document.querySelectorAll('.rc,.vcard,.pc').forEach(el => {
+  el.classList.add('tilt');
+  el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; el.style.transform = `perspective(900px) rotateX(${(-y * 5).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg)`; });
+  el.addEventListener('pointerleave', () => { el.style.transform = ''; });
+ });
+ document.querySelectorAll('.btn').forEach(b => {
+  b.classList.add('mag');
+  b.addEventListener('pointermove', e => { const r = b.getBoundingClientRect(); b.style.transform = `translate(${((e.clientX - r.left - r.width / 2) * .18).toFixed(1)}px,${((e.clientY - r.top - r.height / 2) * .3).toFixed(1)}px)`; });
+  b.addEventListener('pointerleave', () => { b.style.transform = ''; });
+ });
+}
+if (reduce) document.querySelectorAll('animateMotion').forEach(a => a.parentElement.remove());
+
+/* ===== FX layer 2 ===== */
+/* typing status pill */
+const typ = document.getElementById('typ');
+const phrases = ['understand goals', 'reason through instructions', 'interact with tools', 'execute tasks', 'evolve as situations change', 'turn ideas into completed outcomes'];
+if (reduce) typ.textContent = phrases[0];
+else {
+ let pi = 0, ci = 0, del = false;
+ const tick = () => {
+  const w = phrases[pi];
+  if (!del) { ci++; typ.textContent = w.slice(0, ci); if (ci === w.length) { del = true; return setTimeout(tick, 1500); } }
+  else { ci--; typ.textContent = w.slice(0, ci); if (ci === 0) { del = false; pi = (pi + 1) % phrases.length; } }
+  setTimeout(tick, del ? 28 : 55);
+ };
+ setTimeout(tick, 2000);
+}
+
+/* decode effect on section titles */
+const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789◆/<>';
+const scrIO = new IntersectionObserver(es => es.forEach(e => {
+ if (!e.isIntersecting) return; scrIO.unobserve(e.target);
+ const el = e.target, final = el.textContent; if (reduce) { el.classList.add('sh'); return; }
+ let f = 0; const total = 22;
+ const step = () => { f++; el.textContent = [...final].map((c, i) => c === ' ' || i < (f / total) * final.length ? c : glyphs[Math.floor(Math.random() * glyphs.length)]).join(''); if (f < total) requestAnimationFrame(() => setTimeout(step, 28)); else el.textContent = final; el.classList.add('sh'); };
+ step();
+}), {threshold: .6});
+document.querySelectorAll('.scr').forEach(h => scrIO.observe(h));
+
+/* tap ripple */
+if (!reduce) document.addEventListener('pointerdown', e => {
+ const el = e.target.closest && e.target.closest('.btn,.cd,.rc,.tl button,.cap,.lpch a'); if (!el) return;
+ const r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2, sp = document.createElement('span');
+ sp.className = 'rip'; sp.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left}px;top:${e.clientY - r.top}px`;
+ el.appendChild(sp); setTimeout(() => sp.remove(), 750);
+}, {passive: true});
+
+/* hero fades back as you scroll */
+const heroIn = document.querySelector('.hero .in');
+/* mobile timeline fill */
+const road = document.querySelector('.road'), roadItems = road ? [...road.children] : [];
+let fx2 = false;
+const fx2Frame = () => {
+ fx2 = false;
+ const y = scrollY, hh = innerHeight;
+ if (heroIn && !reduce) { const k = Math.min(1, y / (hh * .8)); heroIn.style.transform = `translateY(${(k * 90).toFixed(1)}px) scale(${(1 - k * .06).toFixed(3)})`; heroIn.style.opacity = (1 - k * 1.1).toFixed(3); }
+ if (road && innerWidth <= 600) {
+  const r = road.getBoundingClientRect(), p = Math.max(0, Math.min(1, (hh * .65 - r.top) / r.height));
+  road.style.setProperty('--rp', p.toFixed(3));
+  roadItems.forEach(it => it.classList.toggle('hit', it.getBoundingClientRect().top < hh * .65));
+ }
+};
+addEventListener('scroll', () => { if (!fx2) { fx2 = true; requestAnimationFrame(fx2Frame); } }, {passive: true}); fx2Frame();
+
+/* performance: pause animations that are off-screen */
+const animEls = document.querySelectorAll('.band,.feat,.vs,.pair,#oneline,.win,.kin,#capabilities,.orbit,.mq,#workflow,#research,.dots');
+const offIO = new IntersectionObserver(es => es.forEach(e => {
+ e.target.classList.toggle('off', !e.isIntersecting);
+ e.target.querySelectorAll('svg').forEach(v => { if (v.pauseAnimations && v.querySelector('animateMotion')) e.isIntersecting ? v.unpauseAnimations() : v.pauseAnimations(); });
+}), {rootMargin: '120px 0px'});
+animEls.forEach(el => offIO.observe(el));
+document.addEventListener('visibilitychange', () => { document.documentElement.classList.toggle('off', document.hidden); });
+
+/* ===== FX layer 3 ===== */
+/* words light up as you scroll */
+const litEls = [...document.querySelectorAll('.lit')];
+litEls.forEach(el => {
+ const words = el.textContent.trim().split(/\s+/);
+ el.textContent = '';
+ words.forEach((w, i) => { const sp = document.createElement('span'); sp.className = 'lw'; sp.textContent = w; el.appendChild(sp); if (i < words.length - 1) el.appendChild(document.createTextNode(' ')); });
+ el._lw = [...el.querySelectorAll('.lw')];
+});
+let litT = false;
+const litFrame = () => {
+ litT = false; const hh = innerHeight;
+ litEls.forEach(el => { const r = el.getBoundingClientRect(); if (r.bottom < -50 || r.top > hh + 50) return; const p = Math.max(0, Math.min(1, (hh * .88 - r.top) / (hh * .5))), n = Math.round(p * el._lw.length); if (n === el._n) return; const lo = Math.min(n, el._n ?? 0), hi = Math.max(n, el._n ?? 0); for (let i = lo; i < hi; i++) el._lw[i].classList.toggle('on', i < n); el._n = n; });
+};
+if (reduce) litEls.forEach(el => el._lw.forEach(w => w.classList.add('on')));
+else { addEventListener('scroll', () => { if (!litT) { litT = true; requestAnimationFrame(litFrame); } }, {passive: true}); litFrame(); }
+
+/* sliding tab indicator */
+const tlist = document.querySelector('.tl');
+if (tlist) {
+ const ind = document.createElement('span'); ind.className = 'tli'; ind.setAttribute('aria-hidden', 'true'); tlist.prepend(ind); tlist.classList.add('has-ind');
+ const place = () => { const b = tlist.querySelector('[aria-selected=true]'); if (!b) return; ind.style.left = b.offsetLeft + 'px'; ind.style.top = b.offsetTop + 'px'; ind.style.width = b.offsetWidth + 'px'; ind.style.height = b.offsetHeight + 'px'; };
+ tabs.forEach(t => t.addEventListener('click', () => requestAnimationFrame(place)));
+ tabs.forEach(t => t.addEventListener('keydown', () => requestAnimationFrame(place)));
+ new MutationObserver(place).observe(tlist, {attributes: true, subtree: true, attributeFilter: ['aria-selected']});
+ const tro = new ResizeObserver(place); tro.observe(tlist); place();
+}
+
+/* ring cursor (mouse only) */
+if (fine && !reduce) {
+ const cur = document.createElement('div'); cur.className = 'cur'; cur.setAttribute('aria-hidden', 'true'); document.body.appendChild(cur);
+ let cx2 = -100, cy2 = -100, tx2 = -100, ty2 = -100, curRun = false;
+ const curLoop = () => { cx2 += (tx2 - cx2) * .2; cy2 += (ty2 - cy2) * .2; cur.style.transform = `translate(${cx2.toFixed(1)}px,${cy2.toFixed(1)}px)`; if (Math.abs(tx2 - cx2) + Math.abs(ty2 - cy2) > .3) requestAnimationFrame(curLoop); else curRun = false; };
+ addEventListener('pointermove', e => { tx2 = e.clientX; ty2 = e.clientY; cur.classList.add('on'); cur.classList.toggle('big', !!(e.target.closest && e.target.closest('a,button,.cd,.rc,.cap,[role=tab]'))); if (!curRun) { curRun = true; requestAnimationFrame(curLoop); } }, {passive: true});
+ addEventListener('pointerdown', () => cur.classList.add('down')); addEventListener('pointerup', () => cur.classList.remove('down'));
+ document.addEventListener('pointerleave', () => cur.classList.remove('on'));
+}
+document.querySelectorAll('.divl,.wm,.vsx').forEach(el => offIO.observe(el));
+
+/* ===== FX layer 4 ===== */
+/* capability cards light up in turn */
+const capEls = [...document.querySelectorAll('.cap')], capN = capEls.length / 2;
+let capI = 0, capT = null;
+const capStep = () => { capEls.forEach(c => c.classList.remove('hl')); capEls[capI].classList.add('hl'); capEls[capI + capN].classList.add('hl'); capI = (capI + 1) % capN; };
+if (!reduce && capN) {
+ const capIO = new IntersectionObserver(es => { const v = es[0].isIntersecting; if (v && !capT) { capStep(); capT = setInterval(capStep, 1600); } else if (!v && capT) { clearInterval(capT); capT = null; } });
+ capIO.observe(document.querySelector('.mq'));
+}
+
+/* parallax on decorative cubes */
+const parEls = [...document.querySelectorAll('.band .cube, .stitle svg')];
+let parT = false;
+const parFrame = () => {
+ parT = false; const hh = innerHeight;
+ parEls.forEach((el, i) => { const r = el.getBoundingClientRect(); if (r.bottom < -100 || r.top > hh + 100) return; const k = (r.top + r.height / 2 - hh / 2) / hh; const sp = el.classList.contains('cube') ? (i % 2 ? 90 : -70) : (i % 2 ? 18 : -18); el.style.translate = `0 ${(k * sp).toFixed(1)}px`; });
+};
+if (!reduce) { addEventListener('scroll', () => { if (!parT) { parT = true; requestAnimationFrame(parFrame); } }, {passive: true}); parFrame(); }
+document.querySelectorAll('.fline').forEach(el => offIO.observe(el));
+
+/* ===== FX layer 5 ===== */
+/* 1. hero 3D mark: CSS idle spin, JS only while dragging */
+{
+ if (lowPower) document.querySelectorAll('#rig .ly').forEach((l, i) => { if (i % 2 && i !== 12) l.remove(); });
+ const m = document.getElementById('m3d'), rig = document.getElementById('rig'), PERIOD = 12000;
+ let ry = -18, rx = 8, vy = 0, dragging = false, lx = 0, ly = 0, raf = 0, t0 = performance.now();
+ const apply = () => { rig.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`; };
+ const resume = () => { rig.style.transform = ''; const off = ((((ry + 18) % 360) + 360) % 360) / 360 * PERIOD; rig.style.animationDelay = `-${off}ms`; rig.classList.add('spin'); t0 = performance.now() - off; };
+ const loop = () => { if (!dragging) { ry += vy; vy *= .94; rx += (8 - rx) * .08; if (Math.abs(vy) < .15 && Math.abs(rx - 8) < .3) { raf = 0; return resume(); } } apply(); raf = requestAnimationFrame(loop); };
+ m.addEventListener('pointerdown', e => { if (reduce) return; ry = -18 + ((performance.now() - t0) % PERIOD) / PERIOD * 360; rig.classList.remove('spin'); dragging = true; lx = e.clientX; ly = e.clientY; vy = 0; m.setPointerCapture(e.pointerId); apply(); if (!raf) raf = requestAnimationFrame(loop); });
+ m.addEventListener('pointermove', e => { if (!dragging) return; const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; ry += dx * .6; rx = Math.max(-35, Math.min(35, rx - dy * .4)); vy = dx * .6; });
+ const up = () => { dragging = false; };
+ m.addEventListener('pointerup', up); m.addEventListener('pointercancel', up);
+ if (!reduce) rig.classList.add('spin'); else apply();
+ offIO.observe(m);
+}
+
+/* 2. cinematic pinned scene */
+{
+ const cine = document.getElementById('cine'), ws = [...document.querySelectorAll('#cwords > div')], bars = [...cine.querySelectorAll('.cine-prog b')], rings = [...document.querySelectorAll('#crings i')], core = document.getElementById('ccore');
+ const n = ws.length; let ct = false;
+ const frame = () => {
+  ct = false; const r = cine.getBoundingClientRect(), total = r.height - innerHeight;
+  if (r.bottom < 0 || r.top > innerHeight) return;
+  const p = Math.max(0, Math.min(.9999, -r.top / total)), f = p * n;
+  ws.forEach((w, i) => {
+   const t = f - i; let o = 0, sc = .7, y = 40, bl = 8;
+   if (t > -0.4 && t < 1.4) { const c = t < .5 ? (t + .4) / .9 : (1.4 - t) / .9; o = Math.max(0, Math.min(1, c * 1.6)); sc = t < .5 ? .7 + (t + .4) * .33 : 1 + (t - .5) * .5; y = (.5 - t) * 60; bl = (1 - o) * 10; }
+   w.style.opacity = o.toFixed(3); w.style.transform = `translateY(${y.toFixed(1)}px) scale(${sc.toFixed(3)})`; if (!lowPower) w.style.filter = bl > .3 ? `blur(${bl.toFixed(1)}px)` : 'none';
+  });
+  bars.forEach((b, i) => { b.style.transform = `scaleX(${Math.max(0, Math.min(1, f - i)).toFixed(3)})`; });
+  rings.forEach((g, i) => { g.style.transform = `translate(-50%,-50%) scale(${(0.6 + p * 0.8 + i * .02).toFixed(3)}) rotate(${(p * (i % 2 ? -90 : 90)).toFixed(1)}deg)`; g.style.borderColor = `rgba(185,212,255,${(.06 + .18 * Math.sin(p * Math.PI)).toFixed(3)})`; });
+  core.style.transform = `translate(-50%,${innerWidth < 600 ? -215 : -250}%) rotate(${(p * 360).toFixed(1)}deg) scale(${(1 + Math.sin(p * Math.PI) * .25).toFixed(3)})`;
+ };
+ if (!reduce) { addEventListener('scroll', () => { if (!ct) { ct = true; requestAnimationFrame(frame); } }, {passive: true}); addEventListener('resize', frame); frame(); }
+}
+
+/* 2b. action diagram assembles itself as you scroll */
+{
+ const fsvg = document.querySelector('svg.flow'), win = document.querySelector('.win');
+ if (fsvg && !reduce) {
+  const parts = [...fsvg.children].filter(el => el.tagName !== 'defs');
+  const xs = parts.map(el => { try { const b = el.getBBox(); return (b.x + b.width / 2) / 900; } catch (e) { return 0; } });
+  parts.forEach(el => el.classList.add('fx', 'hid'));
+  let at = false, done = false;
+  const frame = () => { at = false; if (done) return; const r = win.getBoundingClientRect(); const p = Math.max(0, Math.min(1.2, (innerHeight * .9 - r.top) / (innerHeight * .55))); parts.forEach((el, i) => el.classList.toggle('hid', xs[i] > p)); if (p >= 1.2) done = true; };
+  addEventListener('scroll', () => { if (!at) { at = true; requestAnimationFrame(frame); } }, {passive: true}); frame();
+ }
+}
+
+/* 3. 3D card deck */
+{
+ const deck = document.getElementById('deck'), dots = document.getElementById('dkd');
+ let cards = [...deck.querySelectorAll('.dk')]; const N = cards.length; let cur = 0, auto = null, busy = false;
+ dots.innerHTML = cards.map(() => '<i></i>').join('');
+ const layout = () => {
+  cards.forEach((c, i) => { c.style.zIndex = N - i; c.style.transform = `translateY(${i * 16}px) translateZ(${-i * 40}px) scale(${1 - i * .05})`; c.style.opacity = i > 2 ? 0 : 1 - i * .15; c.style.filter = i ? `brightness(${1 - i * .2})` : 'none'; c.style.pointerEvents = i ? 'none' : 'auto'; c.setAttribute('aria-hidden', i ? 'true' : 'false'); });
+  [...dots.children].forEach((d, i) => d.classList.toggle('on', i === cur));
+ };
+ const go = (dir) => {
+  if (busy) return; busy = true; const top = cards[0];
+  if (dir > 0) { top.style.transform = `translateX(130%) rotate(16deg)`; top.style.opacity = 0; setTimeout(() => { cards.push(cards.shift()); cur = (cur + 1) % N; top.style.transition = 'none'; layout(); top.offsetWidth; top.style.transition = ''; busy = false; }, 380); }
+  else { const last = cards.pop(); cards.unshift(last); cur = (cur - 1 + N) % N; last.style.transition = 'none'; last.style.transform = 'translateX(-130%) rotate(-16deg)'; last.style.opacity = 0; last.offsetWidth; last.style.transition = ''; layout(); setTimeout(() => { busy = false; }, 380); }
+ };
+ let sx = 0, dx = 0, drag = false;
+ deck.addEventListener('pointerdown', e => { const top = cards[0]; if (!e.target.closest('.dk') || busy) return; drag = true; sx = e.clientX; dx = 0; top.classList.add('drag'); top.setPointerCapture(e.pointerId); stopAuto(); });
+ deck.addEventListener('pointermove', e => { if (!drag) return; dx = e.clientX - sx; const top = cards[0]; top.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`; top.style.setProperty('--gx', (80 - dx / 4) + '%'); });
+ const end = () => { if (!drag) return; drag = false; const top = cards[0]; top.classList.remove('drag'); top.style.setProperty('--gx', '80%'); if (Math.abs(dx) > 80) go(dx > 0 ? 1 : -1); else layout(); startAuto(); };
+ deck.addEventListener('pointerup', end); deck.addEventListener('pointercancel', end);
+ document.getElementById('dkn').addEventListener('click', () => { stopAuto(); go(1); startAuto(); });
+ document.getElementById('dkp').addEventListener('click', () => { stopAuto(); go(-1); startAuto(); });
+ deck.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } });
+ const stopAuto = () => { clearInterval(auto); auto = null; };
+ const startAuto = () => { if (reduce || auto) return; auto = setInterval(() => go(1), 4200); };
+ new IntersectionObserver(es => { es[0].isIntersecting ? startAuto() : stopAuto(); }).observe(deck);
+ layout();
+}
+
+/* ===== Try Cazren: live AI ===== */
+{
+ const SYSTEM = `You are Cazren, an autonomous AI agent: an intelligence that gets things done. You understand goals, reason through instructions, and turn ideas into completed outcomes.
+In this website conversation you cannot use tools, browse, or act in anyone's accounts; you plan and explain the work clearly and honestly, and you say so if asked to perform an action.
+Always reply in the same language as the user's latest message.
+Structure every answer with exactly these four section headings, each on its own line, in this order:
+## Understand
+## Reason
+## Execute
+## Complete
+Under Understand, restate the goal in one or two sentences. Under Reason, give the key considerations as short bullet points. Under Execute, give numbered or bulleted concrete steps. Under Complete, describe what the finished outcome looks like and the single next action.
+Use "- " for bullets. Keep the whole answer under 230 words. Do not invent facts, statistics, prices or sources; if something is unknown, say what information is needed.`;
+ const log = document.getElementById('log'), empty = document.getElementById('empty'), form = document.getElementById('tryf'), q = document.getElementById('tryq'), sendB = document.getElementById('trys');
+ const st = document.getElementById('aist'), stt = document.getElementById('aistt'), phases = [...document.querySelectorAll('#phase span')];
+ const mark = '<svg viewBox="0 0 60 52" aria-hidden="true"><use href="#mark"/></svg>';
+ let history = [], busy = false, backend = null, sample = null;
+ const setStatus = (k, t) => { st.className = 'st ' + k; stt.textContent = t; };
+ const tryw = document.getElementById('tryw');
+ const copyIc = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
+ const redoIc = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg>';
+ const addActs = (bot, text) => {
+  const a = document.createElement('div'); a.className = 'acts';
+  const c = document.createElement('button'); c.type = 'button'; c.innerHTML = copyIc + '<span>Copy</span>';
+  c.addEventListener('click', async () => { const plain = text.replace(/\*\*/g, '').replace(/^#+\s*/gm, ''); try { await navigator.clipboard.writeText(plain); c.querySelector('span').textContent = 'Copied'; } catch (e) { c.querySelector('span').textContent = 'Copy not allowed'; } setTimeout(() => { c.querySelector('span').textContent = 'Copy'; }, 1600); });
+  const r = document.createElement('button'); r.type = 'button'; r.innerHTML = redoIc + '<span>Ask again</span>';
+  r.addEventListener('click', () => { const last = [...log.querySelectorAll('.msg-u')].pop(); if (last && !busy) send(last.textContent); });
+  a.append(c, r); bot.querySelector('.bd').after(a); requestAnimationFrame(() => bot.classList.add('fin'));
+ };
+ const phaseBar = document.getElementById('phase');
+ const setPhase = n => { phases.forEach((p, i) => { p.classList.toggle('on', i === n); p.classList.toggle('done', i < n); }); const a = phases[Math.min(n, phases.length - 1)]; if (a && n >= 0) phaseBar.scrollTo({left: Math.max(0, a.offsetLeft - phaseBar.clientWidth / 2 + a.offsetWidth / 2), behavior: reduce ? 'auto' : 'smooth'}); };
+
+ // render answer text safely (no HTML from the model)
+ const render = (el, text) => {
+  el.textContent = ''; let ul = null, phase = -1;
+  text.split('\n').forEach(raw => {
+   const line = raw.trim(); if (!line) { ul = null; return; }
+   const h = line.match(/^#{1,4}\s*(.+)$/);
+   if (h) { const t = h[1].replace(/\*/g, '').trim(); const k = ['understand', 'reason', 'execute', 'complete'].indexOf(t.toLowerCase()); if (k > phase) phase = k; const e = document.createElement('h4'); e.textContent = t; el.appendChild(e); ul = null; return; }
+   const b = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+   const node = document.createElement(b ? 'li' : 'p');
+   const body = b ? b[1] : line;
+   body.split(/(\*\*[^*]+\*\*)/).forEach(part => { if (/^\*\*[^*]+\*\*$/.test(part)) { const s2 = document.createElement('strong'); s2.textContent = part.slice(2, -2); node.appendChild(s2); } else if (part) node.appendChild(document.createTextNode(part)); });
+   if (b) { if (!ul) { ul = document.createElement('ul'); el.appendChild(ul); } ul.appendChild(node); } else { ul = null; el.appendChild(node); }
+  });
+  return phase;
+ };
+ const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+ const addUser = t => { const em = log.querySelector('.empty'); if (em) em.remove(); const d = document.createElement('div'); d.className = 'msg-u'; d.textContent = t; log.appendChild(d); scrollDown(); };
+ const addBot = () => { const d = document.createElement('div'); d.className = 'msg-a'; d.innerHTML = mark + '<div class="bd"><span class="think" aria-label="Thinking"><i></i><i></i><i></i></span></div>'; log.appendChild(d); scrollDown(); return d; };
+
+ // pick a backend: Claude inside this artifact, or your own /api/cazren endpoint when self-hosted
+ const KEY_K = 'cazren_api_key', MODEL_K = 'cazren_model';
+ const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
+ const detect = async () => {
+  if (window.claude && typeof window.claude.use === 'function') { try { sample = await window.claude.use('sample'); } catch (e) { sample = null; } if (sample) { backend = 'sample'; return setStatus('ok', 'Live AI'); } }
+  if (store.get(KEY_K)) { backend = 'direct'; return setStatus('ok', 'Live AI · your key'); }
+  if (location.protocol.startsWith('http')) {
+   try { const r = await fetch('/api/cazren', {method: 'GET', headers: {'Accept': 'application/json'}}); if (r.ok) { const j = await r.json().catch(() => ({})); if (j && j.ok) { backend = 'api'; return setStatus('ok', 'Live AI'); } } } catch (e) {}
+  }
+  backend = 'offline'; setStatus('off', 'Ready');
+ };
+ const detectP = detect();
+
+ const askSample = async (onText) => {
+  const msgs = history.map((m, i) => ({role: m.role, content: i === 0 ? SYSTEM + '\n\n---\n\nUser goal:\n' + m.content : m.content}));
+  const r = await sample(msgs, {cache: false, modelTier: 'quick', onText: ({text}) => onText(text)});
+  return r.text;
+ };
+ const askDirect = async () => {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': store.get(KEY_K), 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true'}, body: JSON.stringify({model: store.get(MODEL_K) || 'claude-haiku-5-5', max_tokens: 700, system: SYSTEM, messages: history})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw {code: r.status === 401 || r.status === 403 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 404 ? 'bad_model' : r.status, message: (j.error && j.error.message) || 'Request failed'};
+  return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+ };
+
+ /* ---------- built-in offline planner (no API key, runs on the device, not AI) ---------- */
+ const PL = (() => {
+  const ID_WORDS = /\b(yang|dan|untuk|saya|aku|gua|gue|buat|bikin|cara|rencana|minggu|tim|bagaimana|gimana|tolong|mau|ingin|depan|dengan|dari|agar|supaya|membuat|menulis|belajar|acara|jualan|usaha|liburan|jadwal|tugas)\b/i;
+  const CATS = [
+   {k: 'launch', re: /launch|release|go[- ]?to[- ]?market|peluncuran|luncurkan|meluncurkan|rilis|produk baru|new product/i},
+   {k: 'research', re: /research|report|analy[sz]|study|survey|riset|penelitian|laporan|analisis|kajian|skripsi|thesis|paper/i},
+   {k: 'write', re: /write|writing|article|blog|essay|copy|script|content|tulis|menulis|artikel|esai|naskah|konten|caption|thread/i},
+   {k: 'event', re: /event|party|seminar|webinar|meeting|conference|wedding|acara|pesta|rapat|konferensi|pernikahan|ulang tahun|birthday|meetup/i},
+   {k: 'learn', re: /learn|study|course|skill|exam|practice|belajar|kursus|ujian|latihan|menguasai|pelajari/i},
+   {k: 'build', re: /build|website|app|application|code|coding|develop|software|bot|landing page|bangun|membangun|aplikasi|situs|program/i},
+   {k: 'market', re: /market|promot|social media|followers|ads|campaign|brand|audience|pemasaran|promosi|sosial media|medsos|iklan|kampanye|pengikut|twitter|instagram|tiktok|\bx\b/i},
+   {k: 'organize', re: /organi[sz]e|schedule|plan(?:ning)? (?:my|the) week|workflow|team|routine|calendar|priorit|atur|mengatur|jadwal|alur kerja|tim|rutinitas|kalender|prioritas|minggu depan|next week/i},
+   {k: 'business', re: /business|startup|sell|sales|revenue|customer|shop|store|bisnis|usaha|jualan|menjual|penjualan|pelanggan|toko|dagang/i},
+   {k: 'travel', re: /trip|travel|vacation|holiday|itinerary|liburan|perjalanan|wisata|jalan-jalan|mudik/i}
+  ];
+  const T = {
+   en: {
+    H: ['Understand', 'Reason', 'Execute', 'Complete'],
+    goal: g => `Your goal: **${g}**.`,
+    time: t => `Timeline mentioned: ${t}.`,
+    need: 'To make this sharper, tell me your deadline, budget and who it is for.',
+    next: 'Next action',
+    done: 'Outcome',
+    c: {
+     launch: {r: ['Who the product is for and the one problem it solves', 'What must be ready on launch day versus later', 'Which channels reach that audience best'], e: ['Write a one-sentence promise and the key message', 'List what must be finished before launch and set an owner for each item', 'Prepare the launch assets: page, visuals, short demo or explanation', 'Choose a launch date and plan the announcement on each channel', 'Collect early feedback and fix the biggest issues first', 'Launch, then follow up with the people who showed interest'], o: 'The product is live, announced on your channels, and early feedback is being collected.', n: 'Write the one-sentence promise for the product today.'},
+     research: {r: ['The exact question the research must answer', 'Which sources are trustworthy for this topic', 'How the findings will be presented and to whom'], e: ['Turn the topic into one clear research question', 'Collect sources and note the key point of each one', 'Group the findings into three to five themes', 'Draft an outline: introduction, findings, conclusion', 'Write the first draft section by section', 'Check every claim against its source, then edit'], o: 'A clear report that answers the question, with every point backed by a source.', n: 'Write the research question in one sentence.'},
+     write: {r: ['Who will read it and what they should take away', 'The one main idea the piece is built around', 'The right length and tone for the reader'], e: ['Write the main idea in one sentence', 'Outline the sections in order', 'Write a fast first draft without editing', 'Revise for clarity: cut what does not support the main idea', 'Write a strong title and opening line', 'Proofread once more, then publish or send'], o: 'A finished piece with one clear idea, written for its reader.', n: 'Write the main idea in one sentence.'},
+     event: {r: ['The purpose of the event and who should attend', 'The date, place and budget limits', 'What attendees should experience and remember'], e: ['Fix the date, place and guest list', 'Set the budget and list every cost', 'Book the venue and key suppliers', 'Send invitations and track replies', 'Write a run-of-show with times and responsibilities', 'Confirm everything two days before, then run the event'], o: 'The event runs on time, within budget, with the right people there.', n: 'Choose the date and draft the guest list.'},
+     learn: {r: ['What "good enough" looks like for this skill', 'How much time you can spend each week', 'How you will practise and get feedback'], e: ['Define the level you want to reach and by when', 'Pick one main learning resource and stick to it', 'Break the skill into small parts and order them', 'Practise every session, not just read or watch', 'Test yourself each week on what you learned', 'Use the skill on a small real project'], o: 'You can use the skill on a real task, not just describe it.', n: 'Block your first practice session in your calendar.'},
+     build: {r: ['The core thing users must be able to do', 'What can be left out of the first version', 'How you will test that it works'], e: ['Write the main user goal and the three key features', 'Sketch the screens or flow on paper', 'Build the smallest working version first', 'Test it yourself, then with one or two real users', 'Fix the biggest problems they hit', 'Release it and keep a list of improvements'], o: 'A working first version that does the core job for real users.', n: 'Write the three key features of the first version.'},
+     market: {r: ['Who exactly you want to reach', 'What they care about and where they spend time', 'What action you want them to take'], e: ['Describe your audience in two sentences', 'Pick one or two channels where they are active', 'Plan a simple content calendar for the next two weeks', 'Create the first posts with one clear call to action', 'Publish consistently and reply to every comment', 'Review what worked each week and do more of it'], o: 'A steady presence on the right channels that brings people to one clear action.', n: 'Write the two-sentence audience description.'},
+     organize: {r: ['Which tasks matter most this period', 'Who is responsible for what', 'Where work tends to get stuck'], e: ['List every task and goal for the period', 'Mark the three highest priorities', 'Assign an owner and a deadline to each task', 'Block time in the calendar for the priority work', 'Hold a short check-in to remove blockers', 'Review at the end and plan the next period'], o: 'Everyone knows their priorities, owners and deadlines, and work keeps moving.', n: 'Write the full task list and mark the top three.'},
+     business: {r: ['Who the customer is and what they will pay for', 'How the offer stands out from alternatives', 'The costs and the price that make it work'], e: ['Describe the customer and their problem', 'Define the offer and its price', 'Set up a simple way to sell and get paid', 'Reach the first ten potential customers directly', 'Deliver well and ask for feedback', 'Improve the offer and repeat what brings sales'], o: 'Paying customers and a clear, repeatable way to reach more.', n: 'Write who your customer is and what problem you solve.'},
+     travel: {r: ['Dates, budget and who is travelling', 'What matters most on this trip', 'Bookings that must be made early'], e: ['Fix the dates and total budget', 'Choose the destination and main stops', 'Book transport and places to stay', 'Plan each day with one or two key activities', 'Prepare documents, packing list and money', 'Share the plan with everyone travelling'], o: 'A booked, budgeted trip with a simple day-by-day plan.', n: 'Fix the dates and the total budget.'},
+     general: {r: ['What the finished result should look like', 'The constraints: time, budget, people, tools', 'The first step that unblocks the rest'], e: ['Write the goal and what "done" means', 'Break it into smaller tasks', 'Put the tasks in order and estimate time for each', 'Start with the first task today', 'Check progress regularly and adjust the plan when things change', 'Finish the last task and review the result'], o: 'The goal is reached and the result matches what "done" was defined as.', n: 'Write what "done" means for this goal.'}
+    }
+   },
+   id: {
+    H: ['Understand', 'Reason', 'Execute', 'Complete'],
+    goal: g => `Tujuan Anda: **${g}**.`,
+    time: t => `Waktu yang disebut: ${t}.`,
+    need: 'Agar lebih tepat, sebutkan tenggat waktu, anggaran, dan untuk siapa hasilnya.',
+    next: 'Langkah berikutnya',
+    done: 'Hasil',
+    c: {
+     launch: {r: ['Untuk siapa produknya dan masalah utama apa yang diselesaikan', 'Apa yang wajib siap saat peluncuran dan apa yang bisa menyusul', 'Saluran mana yang paling efektif menjangkau audiens'], e: ['Tulis janji produk dalam satu kalimat dan pesan utamanya', 'Daftar semua yang harus selesai sebelum peluncuran, tentukan penanggung jawabnya', 'Siapkan materi peluncuran: halaman, visual, demo atau penjelasan singkat', 'Tentukan tanggal peluncuran dan rencana pengumuman di tiap saluran', 'Kumpulkan masukan awal dan perbaiki masalah terbesar dulu', 'Luncurkan, lalu tindak lanjuti orang yang sudah tertarik'], o: 'Produk sudah rilis, diumumkan di semua saluran, dan masukan awal mulai terkumpul.', n: 'Tulis janji produk dalam satu kalimat hari ini.'},
+     research: {r: ['Pertanyaan pasti yang harus dijawab riset ini', 'Sumber mana yang terpercaya untuk topik ini', 'Bagaimana hasilnya disajikan dan untuk siapa'], e: ['Ubah topik menjadi satu pertanyaan riset yang jelas', 'Kumpulkan sumber dan catat poin utama tiap sumber', 'Kelompokkan temuan menjadi tiga sampai lima tema', 'Buat kerangka: pendahuluan, temuan, kesimpulan', 'Tulis draf pertama per bagian', 'Cek setiap klaim dengan sumbernya, lalu sunting'], o: 'Laporan yang jelas menjawab pertanyaan, dengan setiap poin didukung sumber.', n: 'Tulis pertanyaan riset dalam satu kalimat.'},
+     write: {r: ['Siapa pembacanya dan apa yang harus mereka tangkap', 'Satu ide utama yang menjadi dasar tulisan', 'Panjang dan gaya bahasa yang cocok untuk pembaca'], e: ['Tulis ide utama dalam satu kalimat', 'Susun kerangka bagian secara berurutan', 'Tulis draf pertama dengan cepat tanpa menyunting', 'Revisi agar jelas: buang yang tidak mendukung ide utama', 'Buat judul dan kalimat pembuka yang kuat', 'Periksa sekali lagi, lalu terbitkan atau kirim'], o: 'Tulisan selesai dengan satu ide jelas, sesuai untuk pembacanya.', n: 'Tulis ide utama dalam satu kalimat.'},
+     event: {r: ['Tujuan acara dan siapa yang perlu hadir', 'Batas tanggal, tempat, dan anggaran', 'Pengalaman apa yang harus dirasakan dan diingat tamu'], e: ['Tetapkan tanggal, tempat, dan daftar tamu', 'Tentukan anggaran dan daftar semua biaya', 'Pesan tempat dan pemasok utama', 'Kirim undangan dan catat konfirmasi', 'Buat susunan acara lengkap dengan waktu dan penanggung jawab', 'Konfirmasi semuanya dua hari sebelumnya, lalu jalankan acara'], o: 'Acara berjalan tepat waktu, sesuai anggaran, dan dihadiri orang yang tepat.', n: 'Pilih tanggal dan buat draf daftar tamu.'},
+     learn: {r: ['Seperti apa level "cukup bisa" untuk keahlian ini', 'Berapa waktu yang bisa dipakai tiap minggu', 'Cara berlatih dan mendapat masukan'], e: ['Tentukan level yang ingin dicapai dan kapan', 'Pilih satu sumber belajar utama dan konsisten', 'Pecah keahlian jadi bagian kecil dan urutkan', 'Berlatih di setiap sesi, jangan hanya membaca atau menonton', 'Uji diri setiap minggu atas yang sudah dipelajari', 'Pakai keahlian itu di proyek nyata yang kecil'], o: 'Anda bisa memakai keahlian itu untuk tugas nyata, bukan sekadar menjelaskannya.', n: 'Jadwalkan sesi latihan pertama di kalender.'},
+     build: {r: ['Hal utama yang harus bisa dilakukan pengguna', 'Apa yang bisa ditunda dari versi pertama', 'Cara menguji bahwa semuanya berjalan'], e: ['Tulis tujuan utama pengguna dan tiga fitur kunci', 'Sketsa layar atau alurnya di kertas', 'Bangun versi terkecil yang sudah berfungsi', 'Uji sendiri, lalu dengan satu atau dua pengguna nyata', 'Perbaiki masalah terbesar yang mereka temui', 'Rilis dan simpan daftar perbaikan berikutnya'], o: 'Versi pertama yang berfungsi dan menjalankan tugas utamanya untuk pengguna nyata.', n: 'Tulis tiga fitur kunci versi pertama.'},
+     market: {r: ['Siapa tepatnya yang ingin dijangkau', 'Apa yang mereka pedulikan dan di mana mereka aktif', 'Tindakan apa yang ingin mereka lakukan'], e: ['Jelaskan audiens Anda dalam dua kalimat', 'Pilih satu atau dua saluran tempat mereka aktif', 'Buat kalender konten sederhana untuk dua minggu ke depan', 'Buat postingan pertama dengan satu ajakan yang jelas', 'Posting secara konsisten dan balas setiap komentar', 'Evaluasi tiap minggu dan perbanyak yang berhasil'], o: 'Kehadiran yang konsisten di saluran yang tepat, mengarahkan orang ke satu tindakan jelas.', n: 'Tulis deskripsi audiens dalam dua kalimat.'},
+     organize: {r: ['Tugas mana yang paling penting di periode ini', 'Siapa bertanggung jawab atas apa', 'Di mana pekerjaan biasanya tersendat'], e: ['Daftar semua tugas dan target periode ini', 'Tandai tiga prioritas tertinggi', 'Tentukan penanggung jawab dan tenggat tiap tugas', 'Blok waktu di kalender untuk pekerjaan prioritas', 'Adakan cek singkat untuk menghapus hambatan', 'Evaluasi di akhir periode dan rencanakan periode berikutnya'], o: 'Semua orang tahu prioritas, penanggung jawab, dan tenggatnya, dan pekerjaan terus berjalan.', n: 'Tulis daftar tugas lengkap dan tandai tiga teratas.'},
+     business: {r: ['Siapa pelanggannya dan apa yang mau mereka bayar', 'Apa yang membuat penawaran Anda berbeda', 'Biaya dan harga yang membuatnya untung'], e: ['Jelaskan pelanggan dan masalah mereka', 'Tentukan penawaran dan harganya', 'Siapkan cara menjual dan menerima pembayaran yang sederhana', 'Hubungi langsung sepuluh calon pelanggan pertama', 'Layani dengan baik dan minta masukan', 'Perbaiki penawaran dan ulangi yang menghasilkan penjualan'], o: 'Ada pelanggan yang membayar dan cara jelas yang bisa diulang untuk menjangkau lebih banyak.', n: 'Tulis siapa pelanggan Anda dan masalah apa yang Anda selesaikan.'},
+     travel: {r: ['Tanggal, anggaran, dan siapa yang ikut', 'Apa yang paling penting dalam perjalanan ini', 'Pemesanan yang harus dilakukan lebih awal'], e: ['Tetapkan tanggal dan total anggaran', 'Pilih tujuan dan tempat singgah utama', 'Pesan transportasi dan penginapan', 'Rencanakan tiap hari dengan satu atau dua kegiatan utama', 'Siapkan dokumen, daftar bawaan, dan uang', 'Bagikan rencana ke semua yang ikut'], o: 'Perjalanan sudah dipesan, sesuai anggaran, dengan rencana harian yang sederhana.', n: 'Tetapkan tanggal dan total anggaran.'},
+     general: {r: ['Seperti apa hasil akhirnya', 'Batasan yang ada: waktu, anggaran, orang, alat', 'Langkah pertama yang membuka jalan untuk sisanya'], e: ['Tulis tujuannya dan arti "selesai"', 'Pecah menjadi tugas-tugas kecil', 'Urutkan tugas dan perkirakan waktu tiap tugas', 'Mulai tugas pertama hari ini', 'Cek kemajuan secara rutin dan sesuaikan rencana saat ada perubahan', 'Selesaikan tugas terakhir dan tinjau hasilnya'], o: 'Tujuan tercapai dan hasilnya sesuai dengan arti "selesai" yang sudah ditetapkan.', n: 'Tulis arti "selesai" untuk tujuan ini.'}
+    }
+   }
+  };
+  const timeRe = /\b(next week|this week|tomorrow|today|next month|this month|in \d+\s*(?:days?|weeks?|months?)|\d+\s*(?:days?|weeks?|months?|hari|minggu|bulan)|minggu depan|minggu ini|besok|hari ini|bulan depan|bulan ini|akhir (?:minggu|bulan|tahun)|by \w+day)\b/i;
+  return (text) => {
+   const lang = ID_WORDS.test(text) ? 'id' : 'en', L = T[lang];
+   const cat = (CATS.find(c => c.re.test(text)) || {k: 'general'}).k, C = L.c[cat];
+   const g = text.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+   const tm = text.match(timeRe);
+   const out = [`## ${L.H[0]}`, L.goal(g)];
+   if (tm) out.push(L.time(tm[0])); else out.push(L.need);
+   out.push(`## ${L.H[1]}`, ...C.r.map(x => '- ' + x));
+   out.push(`## ${L.H[2]}`, ...C.e.map((x, i) => `${i + 1}. ${x}`));
+   out.push(`## ${L.H[3]}`, `**${L.done}:** ${C.o}`, `**${L.next}:** ${C.n}`);
+   return out.join('\n');
+  };
+ })();
+ const askOffline = (text, onText) => new Promise(res => {
+  const full = PL(text); if (reduce) { onText(full); return res(full); }
+  let i = 0; const step = () => { i = Math.min(full.length, i + 6 + Math.floor(Math.random() * 6)); onText(full.slice(0, i)); if (i < full.length) setTimeout(step, 16); else res(full); };
+  setTimeout(step, 450);
+ });
+
+ const askApi = async () => {
+  const r = await fetch('/api/cazren', {method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json'}, body: JSON.stringify({messages: history})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw {code: j.error || r.status, message: j.message || 'Request failed'};
+  return j.text || '';
+ };
+
+ const send = async text => {
+  text = text.trim(); if (!text || busy) return;
+  if (!backend) { await detect(); }
+  if (!backend) backend = 'offline';
+  addUser(text);
+  const bot = addBot(), bd = bot.querySelector('.bd');
+  if (!backend) { bot.classList.add('err'); bd.textContent = 'Cazren\'s live AI is not connected yet. Tap "API key" above to connect your Claude API key.'; openKey(); return; }
+  history.push({role: 'user', content: text}); if (history.length > 12) history = history.slice(-12);
+  busy = true; tryw.classList.add('busy'); sendB.disabled = true; q.value = ''; q.style.height = ''; setPhase(0);
+  try {
+   bot.classList.add('live'); const onText = t => { const ph = render(bd, t); if (ph >= 0) setPhase(ph); scrollDown(); };
+   const out = backend === 'sample' ? await askSample(onText) : backend === 'direct' ? await askDirect() : backend === 'api' ? await askApi() : await askOffline(text, onText);
+   bot.classList.remove('live'); const ph = render(bd, out || '…'); addActs(bot, out || ''); setPhase(4); phases.forEach(p => p.classList.add('done'));
+   history.push({role: 'assistant', content: out});
+  } catch (e) {
+   history.pop(); bot.classList.add('err');
+   const code = e && e.code;
+   bd.textContent = code === 'bad_key' ? 'The API key was rejected. Check it under "API key" and try again.' : code === 'bad_model' ? 'That model name was not found. Check the model under "API key".' : code === 'rate_limited' || code === 429 ? 'Cazren is receiving many requests right now. Please wait a moment and try again.' : code === 'not_granted' ? 'Live AI was not allowed for this page.' : 'Cazren could not answer just now. Please try again.';
+   setPhase(-1);
+  } finally { busy = false; tryw.classList.remove('busy'); bot.classList.remove('live'); sendB.disabled = false; scrollDown(); }
+ };
+
+ const keyp = document.getElementById('keyp'), keyb = document.getElementById('keyb'), kk = document.getElementById('kk'), km = document.getElementById('km'), kmsg = document.getElementById('kmsg');
+ function openKey() { keyp.classList.add('on'); keyb.setAttribute('aria-expanded', 'true'); kk.value = ''; kk.placeholder = store.get(KEY_K) ? 'Key saved in this browser' : 'sk-ant-…'; km.value = store.get(MODEL_K) || 'claude-haiku-5-5'; setTimeout(() => kk.focus(), 50); }
+ keyb.addEventListener('click', () => { keyp.classList.contains('on') ? (keyp.classList.remove('on'), keyb.setAttribute('aria-expanded', 'false')) : openKey(); });
+ keyp.addEventListener('submit', e => {
+  e.preventDefault(); const k = kk.value.trim(), m = km.value.trim();
+  if (k && !/^sk-ant-[\w-]{10,}$/.test(k)) { kmsg.textContent = 'That does not look like a Claude API key (it starts with sk-ant-).'; return; }
+  if (!k && !store.get(KEY_K)) { kmsg.textContent = 'Paste your API key first.'; return; }
+  if (k) store.set(KEY_K, k); store.set(MODEL_K, /^[\w.-]{3,64}$/.test(m) ? m : 'claude-haiku-5-5');
+  kk.value = ''; kmsg.textContent = 'Saved in this browser.'; detect(); setTimeout(() => { keyp.classList.remove('on'); keyb.setAttribute('aria-expanded', 'false'); kmsg.textContent = ''; }, 900);
+ });
+ document.getElementById('kx').addEventListener('click', () => { store.set(KEY_K, ''); store.set(MODEL_K, ''); kmsg.textContent = 'Key removed from this browser.'; backend = null; detect(); });
+ form.addEventListener('submit', e => { e.preventDefault(); send(q.value); });
+ q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(q.value); } });
+ q.addEventListener('input', () => { q.style.height = 'auto'; q.style.height = Math.min(160, q.scrollHeight) + 'px'; });
+ document.getElementById('chips2').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send(b.textContent); });
+
+ const autoIO = new IntersectionObserver(es => {
+  if (!es[0].isIntersecting) return; autoIO.disconnect();
+  if (log.querySelector('.msg-u')) return;
+  detectP.then(() => { if (backend === 'sample') return;
+  const ex = document.querySelector('#chips2 button'); if (!ex) return;
+  const txt = ex.textContent; let i = 0;
+  setTimeout(function type() { if (log.querySelector('.msg-u') || busy) return; q.value = txt.slice(0, ++i); if (i < txt.length) setTimeout(type, reduce ? 0 : 38); else setTimeout(() => send(txt), 350); }, 700);
+  });
+ }, {threshold: .5});
+ autoIO.observe(log);
+ document.getElementById('tryclr').addEventListener('click', () => { history = []; log.innerHTML = ''; const d = document.createElement('div'); d.className = 'empty'; d.innerHTML = '<div class="orb" aria-hidden="true"><i></i><i><b></b></i><i></i><svg class="core2" viewBox="0 0 60 52"><use href="#mark3f"/></svg></div><p></p>'; d.querySelector('p').textContent = 'Describe a goal or task. Cazren will understand it, reason through it, and lay out how to execute and complete it.'; log.appendChild(d); setPhase(-1); });
+}
+
+/* ===== Ambient background ===== */
+{
+ const bg = document.getElementById('bgfx'), hexg = document.getElementById('hexg'), g2 = document.getElementById('glow2');
+ let bt = false;
+ const bgFrame = () => { bt = false; hexg.style.transform = `translate3d(0,${(-(scrollY * .08) % 97).toFixed(1)}px,0)`; };
+ if (!reduce) { addEventListener('scroll', () => { if (!bt) { bt = true; requestAnimationFrame(bgFrame); } }, {passive: true}); bgFrame(); }
+ if (fine && !reduce) {
+  let gx = innerWidth / 2, gy = innerHeight / 2, tx3 = gx, ty3 = gy, run = false;
+  const loop = () => { gx += (tx3 - gx) * .08; gy += (ty3 - gy) * .08; g2.style.transform = `translate3d(${gx.toFixed(1)}px,${gy.toFixed(1)}px,0)`; if (Math.abs(tx3 - gx) + Math.abs(ty3 - gy) > .5) requestAnimationFrame(loop); else run = false; };
+  addEventListener('pointermove', e => { tx3 = e.clientX; ty3 = e.clientY; bg.classList.add('ptr'); if (!run) { run = true; requestAnimationFrame(loop); } }, {passive: true});
+  document.addEventListener('pointerleave', () => bg.classList.remove('ptr'));
+ }
+ const zones = ['home', 'mechanism', 'agent', 'try', 'execution', 'principles', 'workflow', 'capabilities', 'research', 'about'];
+ const zIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) bg.dataset.zone = e.target.id; }), {rootMargin: '-45% 0px -50% 0px'});
+ zones.forEach(id => { const el = document.getElementById(id); if (el) zIO.observe(el); });
+}
+
+
+/* ===== FX layer 6 ===== */
+/* tap or click anywhere: nearby hexagons light up and fade */
+{
+ const cv = document.getElementById('tapfx'), cx = cv.getContext('2d'); let W = 0, H = 0, dpr = 1, pulses = [], raf = 0;
+ const size = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+ size(); addEventListener('resize', size);
+ const R = 16, hexPath = (x, y, r) => { cx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); const px = x + r * Math.cos(a), py = y + r * Math.sin(a); i ? cx.lineTo(px, py) : cx.moveTo(px, py); } cx.closePath(); };
+ const draw = t => {
+  cx.clearRect(0, 0, W, H); pulses = pulses.filter(p => t - p.t < 1100);
+  pulses.forEach(p => {
+   const k = (t - p.t) / 1100, ring = k * 150, w = R * Math.sqrt(3), hh = R * 1.5;
+   for (let row = -6; row <= 6; row++) for (let col = -6; col <= 6; col++) {
+    const x = p.x + col * w + (row & 1 ? w / 2 : 0), y = p.y + row * hh, d = Math.hypot(x - p.x, y - p.y), band = 1 - Math.abs(d - ring) / 34;
+    if (band <= 0) continue; const a = band * (1 - k) * .55;
+    hexPath(x, y, R - 1.5); cx.strokeStyle = `rgba(185,212,255,${a.toFixed(3)})`; cx.lineWidth = 1.2; cx.stroke();
+    if (band > .7) { cx.fillStyle = `rgba(185,212,255,${(a * .18).toFixed(3)})`; cx.fill(); }
+   }
+  });
+  raf = pulses.length ? requestAnimationFrame(draw) : 0; if (!raf) cv.classList.remove('on');
+ };
+ if (!reduce) addEventListener('pointerdown', e => {
+  if (e.target.closest('input,textarea,dialog,.lp')) return;
+  pulses.push({x: e.clientX, y: e.clientY, t: performance.now()}); if (pulses.length > 4) pulses.shift();
+  cv.classList.add('on'); if (!raf) raf = requestAnimationFrame(draw);
+ }, {passive: true});
+}
+/* phone tilt: hero mark and aurora follow the device (where the browser allows it without a prompt) */
+{
+ const rigEl = document.getElementById('m3d'), aur = [...document.querySelectorAll('.bgfx .aur')];
+ let gx = 0, gy = 0, tx = 0, ty = 0, on = false, raf = 0;
+ const loop = () => { gx += (tx - gx) * .08; gy += (ty - gy) * .08; if (rigEl) rigEl.style.transform = `rotateX(${(-gy * 14).toFixed(2)}deg) rotateY(${(gx * 18).toFixed(2)}deg)`; aur.forEach((a, i) => { a.style.translate = `${(gx * (i + 1) * 14).toFixed(1)}px ${(gy * (i + 1) * 10).toFixed(1)}px`; }); raf = (Math.abs(tx - gx) + Math.abs(ty - gy) > .002) ? requestAnimationFrame(loop) : 0; };
+ const onTilt = e => { if (e.gamma == null) return; tx = Math.max(-1, Math.min(1, e.gamma / 30)); ty = Math.max(-1, Math.min(1, (e.beta - 40) / 30)); if (!raf) raf = requestAnimationFrame(loop); };
+ if (!reduce && !fine && 'DeviceOrientationEvent' in window) addEventListener('deviceorientation', onTilt, {passive: true});
+}
+}
+</script>
+</body>
+</html>
